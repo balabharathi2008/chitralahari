@@ -130,10 +130,13 @@ MOODS = [
     "Light Comedy",
     "Feel-Good Rom-Com",
     "Gripping Thriller",
+    "Spine-Chilling Horror",
     "Mind-bending Sci-Fi",
     "Heartwarming Drama",
     "Action",
 ]
+
+TMDB_HORROR_GENRE_ID = 27
 
 DURATIONS = [
     "Under 1.5 hours",
@@ -2523,6 +2526,11 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
             for g in (details.get("genres") or [])
             if g.get("name")
         ]
+        genre_ids = [
+            int(g.get("id"))
+            for g in (details.get("genres") or [])
+            if g.get("id") is not None
+        ]
         vote_avg = float(details.get("vote_average") or 0.0)
         vote_count = int(details.get("vote_count") or 0)
 
@@ -2567,6 +2575,7 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
             "vote_average": round(vote_avg, 1) if vote_avg > 0 else 0.0,
             "vote_count": vote_count,
             "genres": genres,
+            "genre_ids": genre_ids,
             "trailer_url": trailer_url,
             "streaming_platform": ott_label,
         }
@@ -2637,6 +2646,14 @@ def _passes_tmdb_filter(
         thriller_tags = {"thriller", "mystery", "crime", "horror", "action", "science fiction"}
         if not (genres_lower & thriller_tags):
             return False, f"genre mismatch ({', '.join(tmdb_data.get('genres', []))})", False
+    elif "horror" in mood_lower and (genres_lower or tmdb_data.get("genre_ids")):
+        genre_ids = {int(gid) for gid in (tmdb_data.get("genre_ids") or [])}
+        horror_ok = (
+            TMDB_HORROR_GENRE_ID in genre_ids
+            or "horror" in genres_lower
+        )
+        if not horror_ok:
+            return False, f"genre mismatch (not Horror / TMDB ID 27: {', '.join(tmdb_data.get('genres', []))})", False
 
     return True, "ok", False
 
@@ -3421,7 +3438,7 @@ def build_prompts(
         "- STRICT GENRE FIDELITY: ALWAYS match the user's selected Mood / Genre "
         "literally and accurately. Never misclassify a film's true genre or runtime, "
         "and never impose a family-friendly or anti-thriller override when the user "
-        "asks for Thrillers, Sci-Fi, Action, or Drama.\n"
+        "asks for Thrillers, Horror, Sci-Fi, Action, or Drama.\n"
         "- Never rely only on raw IMDb numeric scores (niche cult films often carry "
         "inflated fan votes). Require balanced critic + audience consensus.\n"
         "- HARD DIVERSITY RULE: Never include more than 1 movie by the same "
@@ -3608,6 +3625,14 @@ def build_prompts(
             "Recommend ONLY genuine suspense, thriller, mystery, or crime-thriller "
             "feature films with tense, engaging pacing. Do NOT steer clear of dark "
             "themes, suspense, or thriller intensity, and NEVER substitute comedies."
+        )
+    elif "horror" in mood_lower:
+        pacing_gate_lines.append(
+            "- HORROR GENRE LOCK (TMDB Genre ID 27): The user explicitly asked for "
+            "Spine-Chilling Horror. Recommend ONLY genuine horror, supernatural horror, "
+            "folk horror, psychological horror, or eerie slasher/paranormal feature films. "
+            "Embrace genuinely scary, unsettling, atmospheric tone — do NOT soften picks "
+            "with comedy or family-friendly overrides (avoid horror-comedies unless asked)."
         )
     elif mood_lower == "mind-bending sci-fi":
         pacing_gate_lines.append(

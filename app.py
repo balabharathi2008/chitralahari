@@ -2413,6 +2413,37 @@ def _get_tmdb_api_key() -> str:
 # ---------------------------------------------------------------------------
 
 TMDB_BASE_URL = "https://api.themoviedb.org/3"
+MIN_FEATURE_RUNTIME_MINUTES = 60
+
+
+def _timeline_year_bounds(release_timeline: str) -> tuple[int | None, int | None]:
+    """Return inclusive (min_year, max_year) for a Release Timeline option."""
+    mapping = {
+        "Old Days (Pre-1990)": (None, 1989),
+        "1990s (1990–1999)": (1990, 1999),
+        "2000s (2000–2009)": (2000, 2009),
+        "2010s (2010–2019)": (2010, 2019),
+        "Latest (2020–Present)": (2020, None),
+    }
+    return mapping.get(release_timeline, (None, None))
+
+
+def _year_in_timeline(year_val: object, release_timeline: str) -> bool:
+    """Return True if year_val falls strictly inside the selected release timeline."""
+    min_y, max_y = _timeline_year_bounds(release_timeline)
+    if min_y is None and max_y is None:
+        return True
+    try:
+        y = int(str(year_val).strip()[:4])
+    except (ValueError, TypeError):
+        return False
+    if y <= 0:
+        return False
+    if min_y is not None and y < min_y:
+        return False
+    if max_y is not None and y > max_y:
+        return False
+    return True
 
 
 def _format_runtime_minutes(minutes: int) -> str:
@@ -2548,65 +2579,111 @@ def _passes_tmdb_filter(
     tmdb_data: dict,
     mood: str,
     duration: str,
+    release_timeline: str = "Any Era",
     custom_note: str = "",
-) -> tuple[bool, str]:
-    """Validate a TMDB-verified movie against user runtime and genre constraints."""
+) -> tuple[bool, str, bool]:
+    """Validate a TMDB-verified movie against hard and soft constraints.
+
+    Returns (passes_all, reason, is_hard_reject).
+    Hard rejects (short films < 60m and out-of-era release years) must NEVER be
+    re-added from fallback pools.
+    """
     lower_note = custom_note.lower()
     wants_slowburn = any(
         k in lower_note
-        for k in ("slow-burn", "slow burn", "art-house", "arthouse", "experimental", "thriller")
+        for k in ("slow-burn", "slow burn", "art-house", "arthouse", "experimental")
     )
 
-    _, max_mins = _duration_bounds_minutes(duration)
+    # HARD CHECK 1: Feature films only (reject short films < 60 minutes)
     r_mins = int(tmdb_data.get("runtime_minutes") or 0)
-    if max_mins is not None and r_mins > 0 and r_mins > max_mins + 5:
-        return False, f"runtime {r_mins}m > {max_mins}m"
+    if 0 < r_mins < MIN_FEATURE_RUNTIME_MINUTES:
+        return False, f"short film ({r_mins}m < {MIN_FEATURE_RUNTIME_MINUTES}m)", True
 
+    # HARD CHECK 2: Strict release year range matching selected Release Timeline
+    verified_year = tmdb_data.get("year")
+    if release_timeline != "Any Era" and not _year_in_timeline(
+        verified_year, release_timeline
+    ):
+        return (
+            False,
+            f"release year {verified_year} outside {release_timeline}",
+            True,
+        )
+
+    # Runtime ceiling check (soft if strictly needed to avoid returning 0 cards)
+    _, max_mins = _duration_bounds_minutes(duration)
+    if max_mins is not None and r_mins > 0 and r_mins > max_mins + 5:
+        return False, f"runtime {r_mins}m > {max_mins}m", False
+
+    # Genre match check aligned strictly with the user's selected mood
     genres_lower = {g.lower() for g in (tmdb_data.get("genres") or [])}
     mood_lower = mood.lower()
 
     if mood_lower == "light comedy" and genres_lower and not wants_slowburn:
         if "horror" in genres_lower:
-            return False, "genre mismatch (Horror)"
+            return False, "genre mismatch (Horror)", False
         if "thriller" in genres_lower and "comedy" not in genres_lower:
-            return False, "genre mismatch (Thriller without Comedy)"
+            return False, "genre mismatch (Thriller without Comedy)", False
         if "comedy" not in genres_lower and "romance" not in genres_lower:
-            return False, f"genre mismatch ({', '.join(tmdb_data.get('genres', []))})"
+            return False, f"genre mismatch ({', '.join(tmdb_data.get('genres', []))})", False
     elif mood_lower == "feel-good rom-com" and genres_lower and not wants_slowburn:
         if "horror" in genres_lower:
-            return False, "genre mismatch (Horror)"
+            return False, "genre mismatch (Horror)", False
         if "thriller" in genres_lower and not (
             "romance" in genres_lower or "comedy" in genres_lower
         ):
-            return False, "genre mismatch (Thriller without Romance/Comedy)"
+            return False, "genre mismatch (Thriller without Romance/Comedy)", False
+    elif mood_lower == "gripping thriller" and genres_lower:
+        thriller_tags = {"thriller", "mystery", "crime", "horror", "action", "science fiction"}
+        if not (genres_lower & thriller_tags):
+            return False, f"genre mismatch ({', '.join(tmdb_data.get('genres', []))})", False
 
-    return True, "ok"
+    return True, "ok", False
 
 
 def apply_tmdb_verification(
     movie_dicts: list[dict],
     mood: str,
     duration: str,
+    release_timeline: str = "Any Era",
     custom_note: str = "",
 ) -> tuple[list[dict], int]:
-    """Enrich recommendations with TMDB v3 data and filter runtime/genre mismatches.
+    """Enrich recommendations with TMDB v3 data and enforce hard/soft filters.
 
-    Falls back gracefully to Gemini data if TMDB_API_KEY is missing or a lookup fails.
+    Hard-discards short films (< 60 min) and movies outside the selected
+    Release Timeline even when TMDB_API_KEY is missing or a lookup fails.
     """
     tmdb_key = _get_tmdb_api_key()
-    if not tmdb_key:
-        return movie_dicts, 0
-
     verified_passing: list[dict] = []
-    verified_fallback: list[dict] = []
+    verified_soft_fallback: list[dict] = []
     unverified_fallback: list[dict] = []
     verified_count = 0
 
     for item in movie_dicts:
         enriched = dict(item)
         raw_year = int(item.get("year") or 0) if str(item.get("year") or "").isdigit() else 0
-        tmdb = tmdb_verify_movie(str(item.get("title", "")), raw_year, tmdb_key)
+        tmdb = (
+            tmdb_verify_movie(str(item.get("title", "")), raw_year, tmdb_key)
+            if tmdb_key
+            else None
+        )
         if not tmdb:
+            # Still enforce hard year & short-film checks on Gemini fallback data
+            est_mins = _parse_runtime_minutes(str(enriched.get("runtime") or ""))
+            if est_mins is not None and 0 < est_mins < MIN_FEATURE_RUNTIME_MINUTES:
+                print(
+                    f"[Chitralahari] Hard-discarded short film (unverified): "
+                    f"'{enriched.get('title')}' ({est_mins}m)"
+                )
+                continue
+            if release_timeline != "Any Era" and not _year_in_timeline(
+                enriched.get("year"), release_timeline
+            ):
+                print(
+                    f"[Chitralahari] Hard-discarded out-of-era (unverified): "
+                    f"'{enriched.get('title')}' ({enriched.get('year')}) outside {release_timeline}"
+                )
+                continue
             unverified_fallback.append(enriched)
             continue
 
@@ -2634,19 +2711,31 @@ def apply_tmdb_verification(
                 parts.append(existing_rating.split("·", 1)[1].strip())
             enriched["rating_summary"] = " · ".join(parts)
 
-        ok, reason = _passes_tmdb_filter(tmdb, mood=mood, duration=duration, custom_note=custom_note)
+        ok, reason, is_hard_reject = _passes_tmdb_filter(
+            tmdb,
+            mood=mood,
+            duration=duration,
+            release_timeline=release_timeline,
+            custom_note=custom_note,
+        )
         if ok:
             verified_passing.append(enriched)
+        elif is_hard_reject:
+            print(
+                f"[Chitralahari] TMDB HARD-DISCARDED '{enriched.get('title')}': {reason}"
+            )
+            # Never re-add hard rejects (short films or out-of-era years)
+            continue
         else:
             print(
                 f"[Chitralahari] TMDB filtered out '{enriched.get('title')}': {reason}"
             )
-            verified_fallback.append(enriched)
+            verified_soft_fallback.append(enriched)
 
-    # Prefer TMDB-passing movies first; gracefully top up only if < 5 remain
+    # Prefer TMDB-passing movies first; top up only with non-hard-rejected pools
     combined = list(verified_passing)
     if len(combined) < MOVIES_PER_BATCH:
-        for pool in (unverified_fallback, verified_fallback):
+        for pool in (unverified_fallback, verified_soft_fallback):
             for candidate in pool:
                 if len(combined) >= MOVIES_PER_BATCH:
                     break
@@ -2654,7 +2743,7 @@ def apply_tmdb_verification(
 
     print(
         f"[Chitralahari] TMDB verified {verified_count}/{len(movie_dicts)} "
-        f"| passed_filter={len(verified_passing)}"
+        f"| passed_filter={len(verified_passing)} | displayed={min(len(combined), MOVIES_PER_BATCH)}"
     )
     return combined[:MOVIES_PER_BATCH], verified_count
 
@@ -3326,9 +3415,13 @@ def build_prompts(
         "- If you are not highly confident about a film's true runtime and true genre, "
         "DO NOT include it — pick a different well-verified movie instead. For OTT, "
         "write 'Check local OTT availability' rather than guessing Netflix/Prime.\n"
-        "- HARD GENRE & PACING ACCURACY: Never disguise a slow-burn experimental "
-        "film, heavy thriller, or grim drama as a comedy/feel-good pick (for example, "
-        "never misclassify a 3-hour experimental thriller like Manu (2018) as a light comedy).\n"
+        "- FEATURE FILMS ONLY: Strictly exclude short films (< 60 minutes), "
+        "documentaries, TV episodes, and web series. Every movie must be a "
+        "full-length feature film.\n"
+        "- STRICT GENRE FIDELITY: ALWAYS match the user's selected Mood / Genre "
+        "literally and accurately. Never misclassify a film's true genre or runtime, "
+        "and never impose a family-friendly or anti-thriller override when the user "
+        "asks for Thrillers, Sci-Fi, Action, or Drama.\n"
         "- Never rely only on raw IMDb numeric scores (niche cult films often carry "
         "inflated fan votes). Require balanced critic + audience consensus.\n"
         "- HARD DIVERSITY RULE: Never include more than 1 movie by the same "
@@ -3492,31 +3585,44 @@ def build_prompts(
         k in lower_note for k in ("slow-burn", "slow burn", "art-house", "arthouse", "experimental")
     )
     mood_lower = mood.lower()
-    is_light_or_short = (
-        "comedy" in mood_lower
-        or "feel-good" in mood_lower
-        or "rom-com" in mood_lower
-        or (max_mins is not None and max_mins <= 120)
-    )
+    is_light_comedy_mood = mood_lower in ("light comedy", "feel-good rom-com")
 
     pacing_gate_lines = [
+        "- FEATURE FILMS ONLY: Strictly exclude short films (runtime < 60 minutes), "
+        "student shorts, TV episodes, and web series.",
         "- BALANCED CRITIC + AUDIENCE GATE: Do NOT pick movies based on raw IMDb "
         "scores alone (cult/fan-brigaded films get inflated scores). Verify balanced "
         "critic + audience consensus from sources like Times of India, The Hindu, "
-        "Rotten Tomatoes, and Letterboxd pacing notes."
+        "Rotten Tomatoes, and Letterboxd pacing notes.",
     ]
-    if not user_wants_slowburn:
+    if is_light_comedy_mood and not user_wants_slowburn:
         pacing_gate_lines.append(
-            "- PACING EXCLUSION: Explicitly EXCLUDE films widely criticized for "
-            "'slow narration', 'lag', 'confusing screenplay', or 'overindulgent runtime'."
+            "- LIGHT COMEDY / ROM-COM GATE: Since the user specifically chose a "
+            "light/comedy/rom-com mood, reject slow-burn experimental films, heavy "
+            "thrillers, neo-noir mysteries, and grim crime dramas. Every pick must "
+            "genuinely feel breezy, well-paced, and true to the selected mood."
         )
-    if is_light_or_short and not user_wants_slowburn:
+    elif mood_lower == "gripping thriller":
         pacing_gate_lines.append(
-            "- STRICT GENRE & PACING GATE: Because the user chose a light/comedy/"
-            "feel-good mood or short duration (<= 2 hours), STRICTLY REJECT slow-burn "
-            "experimental films, heavy thrillers, neo-noir mysteries, grim crime dramas, "
-            "art-house films, or bloated 2.5–3 hour movies. Every pick must genuinely "
-            "feel brisk, breezy, well-paced, and true to the selected genre."
+            "- THRILLER GENRE LOCK: The user explicitly asked for Gripping Thrillers. "
+            "Recommend ONLY genuine suspense, thriller, mystery, or crime-thriller "
+            "feature films with tense, engaging pacing. Do NOT steer clear of dark "
+            "themes, suspense, or thriller intensity, and NEVER substitute comedies."
+        )
+    elif mood_lower == "mind-bending sci-fi":
+        pacing_gate_lines.append(
+            "- SCI-FI GENRE LOCK: Recommend ONLY genuine science-fiction / high-concept "
+            "speculative feature films. Do NOT substitute unrelated genres."
+        )
+    elif mood_lower == "action":
+        pacing_gate_lines.append(
+            "- ACTION GENRE LOCK: Recommend ONLY genuine action feature films with "
+            "strong energy and crowd-pleasing set pieces."
+        )
+    elif mood_lower == "heartwarming drama":
+        pacing_gate_lines.append(
+            "- DRAMA GENRE LOCK: Recommend ONLY emotionally resonant, acclaimed "
+            "drama feature films that fit the selected company and pacing."
         )
     pacing_gate_block = "\n".join(pacing_gate_lines)
     if release_timeline != "Any Era":
@@ -4147,6 +4253,7 @@ def run_recommendation_fetch(
         movie_dicts,
         mood=mood,
         duration=duration,
+        release_timeline=release_timeline,
         custom_note=custom_note,
     )
     meta_parts = [language, mood, duration, watching_with, watch_mode]

@@ -40,6 +40,8 @@ except ImportError:
     FieldFilter = None
     HAS_FIREBASE = False
 
+st.set_page_config(page_title="Chitralahari", page_icon="assets/logo.png", layout="wide")
+
 # Load environment variables from a local .env file (if present)
 load_dotenv(override=True)
 
@@ -146,13 +148,6 @@ WATCHING_WITH = [
     "Family",
     "Partner",
 ]
-
-st.set_page_config(
-    page_title="Chitralahari — Your vibe, our cinema wave.",
-    page_icon="✦",
-    layout="centered",
-    initial_sidebar_state="collapsed",
-)
 
 
 # ---------------------------------------------------------------------------

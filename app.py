@@ -138,6 +138,86 @@ MOODS = [
 
 TMDB_HORROR_GENRE_ID = 27
 
+# Strict TMDB genre ID rules enforced as HARD filters after TMDB verification.
+# TMDB returns genres ordered by prominence, so genre_ids[0] reflects primary tone.
+TMDB_GENRE_RULES: dict[str, dict[str, set[int]]] = {
+    "Light Comedy": {
+        "required_any": {35},          # Comedy
+        "excluded_any": {27, 53},      # Never Horror or Thriller
+        "excluded_primary": {18, 53, 27},  # Primary tone cannot be heavy Drama, Thriller, or Horror
+    },
+    "Feel-Good Rom-Com": {
+        "required_any": {10749, 35},   # Romance and/or Comedy
+        "excluded_any": {27, 53},      # Never Horror or Thriller
+        "excluded_primary": {18, 53, 27},  # Exclude tragic dramas, thrillers, horror as primary
+    },
+    "Gripping Thriller": {
+        "required_any": {53, 9648, 80},  # Thriller, Mystery, or Crime
+        "excluded_any": set(),
+        "excluded_primary": {35, 10751, 10749},  # Exclude light comedies and family dramas
+    },
+    "Mind-bending Sci-Fi": {
+        "required_any": {878},         # Science Fiction
+        "excluded_any": set(),
+        "excluded_primary": set(),
+    },
+    "Heartwarming Drama": {
+        "required_any": {18},          # Drama
+        "excluded_any": {27},          # Exclude Horror / slasher
+        "excluded_primary": {28, 53, 27},  # Exclude pure Action / Thriller / Horror
+    },
+    "Action": {
+        "required_any": {28},          # Action
+        "excluded_any": set(),
+        "excluded_primary": {35, 10749, 18},  # Exclude pure comedies, romance, or slow dramas
+    },
+    "Horror": {
+        "required_any": {27},          # Horror
+        "excluded_any": set(),
+        "excluded_primary": {35, 10751},  # Exclude light comedies and family-friendly overrides
+    },
+    "Spine-Chilling Horror": {
+        "required_any": {27},          # Horror
+        "excluded_any": set(),
+        "excluded_primary": {35, 10751},  # Exclude light comedies and family-friendly overrides
+    },
+}
+
+TMDB_GENRE_NAME_TO_ID: dict[str, int] = {
+    "action": 28,
+    "adventure": 12,
+    "animation": 16,
+    "comedy": 35,
+    "crime": 80,
+    "documentary": 99,
+    "drama": 18,
+    "family": 10751,
+    "fantasy": 14,
+    "history": 36,
+    "horror": 27,
+    "music": 10402,
+    "mystery": 9648,
+    "romance": 10749,
+    "science fiction": 878,
+    "sci-fi": 878,
+    "thriller": 53,
+    "war": 10752,
+    "western": 37,
+}
+
+
+def _resolve_tmdb_genre_rule(mood: str) -> dict[str, set[int]] | None:
+    """Look up the strict TMDB genre rule for a mood/genre option."""
+    if mood in TMDB_GENRE_RULES:
+        return TMDB_GENRE_RULES[mood]
+    mood_lower = mood.strip().lower()
+    for key, rule in TMDB_GENRE_RULES.items():
+        if key.lower() == mood_lower:
+            return rule
+    if "horror" in mood_lower:
+        return TMDB_GENRE_RULES["Horror"]
+    return None
+
 DURATIONS = [
     "Under 1.5 hours",
     "1.5–2 hours",
@@ -2677,14 +2757,10 @@ def _passes_tmdb_filter(
     """Validate a TMDB-verified movie against hard and soft constraints.
 
     Returns (passes_all, reason, is_hard_reject).
-    Hard rejects (short films < 60m and out-of-era release years) must NEVER be
-    re-added from fallback pools.
+    Hard rejects (short films < 60m, out-of-era release years, and strict TMDB
+    genre_ids mismatches) must NEVER be re-added from fallback pools.
     """
-    lower_note = custom_note.lower()
-    wants_slowburn = any(
-        k in lower_note
-        for k in ("slow-burn", "slow burn", "art-house", "arthouse", "experimental")
-    )
+    _ = custom_note  # reserved for future note-specific verification tweaks
 
     # HARD CHECK 1: Feature films only (reject short films < 60 minutes)
     r_mins = int(tmdb_data.get("runtime_minutes") or 0)
@@ -2707,36 +2783,50 @@ def _passes_tmdb_filter(
     if max_mins is not None and r_mins > 0 and r_mins > max_mins + 5:
         return False, f"runtime {r_mins}m > {max_mins}m", False
 
-    # Genre match check aligned strictly with the user's selected mood
-    genres_lower = {g.lower() for g in (tmdb_data.get("genres") or [])}
-    mood_lower = mood.lower()
+    # HARD CHECK 3: Strict TMDB genre_ids match for ALL moods/genres
+    genre_rule = _resolve_tmdb_genre_rule(mood)
+    raw_genre_ids = tmdb_data.get("genre_ids") or []
+    genre_ids_list: list[int] = []
+    if raw_genre_ids:
+        for gid in raw_genre_ids:
+            try:
+                genre_ids_list.append(int(gid))
+            except (TypeError, ValueError):
+                continue
+    elif tmdb_data.get("genres"):
+        for gname in tmdb_data.get("genres") or []:
+            mapped = TMDB_GENRE_NAME_TO_ID.get(str(gname).strip().lower())
+            if mapped is not None:
+                genre_ids_list.append(mapped)
 
-    if mood_lower == "light comedy" and genres_lower and not wants_slowburn:
-        if "horror" in genres_lower:
-            return False, "genre mismatch (Horror)", False
-        if "thriller" in genres_lower and "comedy" not in genres_lower:
-            return False, "genre mismatch (Thriller without Comedy)", False
-        if "comedy" not in genres_lower and "romance" not in genres_lower:
-            return False, f"genre mismatch ({', '.join(tmdb_data.get('genres', []))})", False
-    elif mood_lower == "feel-good rom-com" and genres_lower and not wants_slowburn:
-        if "horror" in genres_lower:
-            return False, "genre mismatch (Horror)", False
-        if "thriller" in genres_lower and not (
-            "romance" in genres_lower or "comedy" in genres_lower
-        ):
-            return False, "genre mismatch (Thriller without Romance/Comedy)", False
-    elif mood_lower == "gripping thriller" and genres_lower:
-        thriller_tags = {"thriller", "mystery", "crime", "horror", "action", "science fiction"}
-        if not (genres_lower & thriller_tags):
-            return False, f"genre mismatch ({', '.join(tmdb_data.get('genres', []))})", False
-    elif "horror" in mood_lower and (genres_lower or tmdb_data.get("genre_ids")):
-        genre_ids = {int(gid) for gid in (tmdb_data.get("genre_ids") or [])}
-        horror_ok = (
-            TMDB_HORROR_GENRE_ID in genre_ids
-            or "horror" in genres_lower
-        )
-        if not horror_ok:
-            return False, f"genre mismatch (not Horror / TMDB ID 27: {', '.join(tmdb_data.get('genres', []))})", False
+    if genre_rule and genre_ids_list:
+        genre_id_set = set(genre_ids_list)
+        primary_gid = genre_ids_list[0]
+        genre_label = ", ".join(tmdb_data.get("genres") or []) or str(genre_ids_list)
+
+        required_any = genre_rule.get("required_any") or set()
+        excluded_any = genre_rule.get("excluded_any") or set()
+        excluded_primary = genre_rule.get("excluded_primary") or set()
+
+        if required_any and not (genre_id_set & required_any):
+            return (
+                False,
+                f"strict genre mismatch for {mood}: missing required TMDB ID {sorted(required_any)} ({genre_label})",
+                True,
+            )
+        if excluded_any and (genre_id_set & excluded_any):
+            hit = sorted(genre_id_set & excluded_any)
+            return (
+                False,
+                f"strict genre mismatch for {mood}: contains excluded TMDB ID {hit} ({genre_label})",
+                True,
+            )
+        if excluded_primary and primary_gid in excluded_primary:
+            return (
+                False,
+                f"strict primary-genre mismatch for {mood}: primary TMDB ID {primary_gid} is excluded ({genre_label})",
+                True,
+            )
 
     return True, "ok", False
 
@@ -2799,6 +2889,8 @@ def apply_tmdb_verification(
             enriched["trailer_url"] = tmdb["trailer_url"]
         if tmdb.get("genres"):
             enriched["genres"] = tmdb["genres"]
+        if tmdb.get("genre_ids"):
+            enriched["genre_ids"] = tmdb["genre_ids"]
 
         # Blend verified TMDB rating & official genres into rating_summary cleanly
         if tmdb.get("vote_average"):
@@ -3774,10 +3866,13 @@ def build_prompts(
         "- FEATURE FILMS ONLY: Strictly exclude short films (< 60 minutes), "
         "documentaries, TV episodes, and web series. Every movie must be a "
         "full-length feature film.\n"
-        "- STRICT GENRE FIDELITY: ALWAYS match the user's selected Mood / Genre "
-        "literally and accurately. Never misclassify a film's true genre or runtime, "
-        "and never impose a family-friendly or anti-thriller override when the user "
-        "asks for Thrillers, Horror, Sci-Fi, Action, or Drama.\n"
+        "- STRICT GENRE FIDELITY: Recommend ONLY movies where the user's selected "
+        "Mood/Genre is the PRIMARY genre and dominant tone of the film. Do NOT include "
+        "films that merely have minor elements or side-characters of that genre (e.g., "
+        "do not suggest emotional road-trip dramas with minor comic relief for Light "
+        "Comedy, or family comedies for Gripping Thriller). Never misclassify a film's "
+        "true genre or runtime, and never impose a family-friendly or anti-thriller "
+        "override when the user asks for Thrillers, Horror, Sci-Fi, Action, or Drama.\n"
         "- Never rely only on raw IMDb numeric scores (niche cult films often carry "
         "inflated fan votes). Require balanced critic + audience consensus.\n"
         "- HARD DIVERSITY RULE: Never include more than 1 movie by the same "
@@ -3944,6 +4039,11 @@ def build_prompts(
     is_light_comedy_mood = mood_lower in ("light comedy", "feel-good rom-com")
 
     pacing_gate_lines = [
+        "- PRIMARY GENRE RULE: Recommend ONLY movies where the user's selected "
+        "Mood/Genre is the PRIMARY genre and dominant tone of the film. Do NOT include "
+        "films that merely have minor elements or side-characters of that genre (e.g., "
+        "do not suggest emotional road-trip dramas with minor comic relief for Light "
+        "Comedy, or family comedies for Gripping Thriller).",
         "- FEATURE FILMS ONLY: Strictly exclude short films (runtime < 60 minutes), "
         "student shorts, TV episodes, and web series.",
         "- BALANCED CRITIC + AUDIENCE GATE: Do NOT pick movies based on raw IMDb "

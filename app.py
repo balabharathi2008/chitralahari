@@ -1286,7 +1286,7 @@ div[class*="st-key-liquid_rx_dock_"] {
         0 10px 26px rgba(0, 0, 0, 0.36),
         inset 0 1px 0 rgba(255, 255, 255, 0.14),
         inset 0 -6px 14px rgba(226, 179, 108, 0.03) !important;
-    max-width: 540px;
+    max-width: 660px;
 }
 
 div[class*="st-key-liquid_rx_dock_"] div[data-testid="stVerticalBlock"],
@@ -1722,6 +1722,89 @@ div[data-testid="stCaptionContainer"] p {
     color: var(--text-secondary);
     background: rgba(255, 248, 232, 0.04);
     border: 1px solid rgba(255, 248, 232, 0.14);
+}
+
+/* Top navigation pills (Discover / Watchlist) */
+div[class*="st-key-top_nav_"] div[data-testid="stButton"] > button {
+    border-radius: 999px !important;
+    padding: 0.3rem 0.9rem !important;
+    min-height: 2.05rem !important;
+    font-size: 0.8rem !important;
+    font-weight: 500 !important;
+    letter-spacing: 0.03em;
+    white-space: nowrap !important;
+    box-shadow: none !important;
+    transition: all 0.2s ease !important;
+}
+
+div[class*="st-key-top_nav_"] button[kind="secondary"],
+div[class*="st-key-top_nav_"] button[data-testid="stBaseButton-secondary"] {
+    background-color: rgba(255, 248, 232, 0.03) !important;
+    color: var(--text-secondary) !important;
+    border: 1px solid rgba(255, 248, 232, 0.12) !important;
+}
+
+div[class*="st-key-top_nav_"] button[kind="secondary"]:hover,
+div[class*="st-key-top_nav_"] button[data-testid="stBaseButton-secondary"]:hover {
+    color: var(--gold-bright) !important;
+    border-color: rgba(226, 179, 108, 0.48) !important;
+    background-color: rgba(226, 179, 108, 0.08) !important;
+}
+
+div[class*="st-key-top_nav_"] button[kind="primary"],
+div[class*="st-key-top_nav_"] button[data-testid="stBaseButton-primary"] {
+    background: linear-gradient(180deg, rgba(226, 179, 108, 0.22) 0%, rgba(226, 179, 108, 0.1) 100%) !important;
+    color: var(--gold-bright) !important;
+    border: 1px solid rgba(226, 179, 108, 0.72) !important;
+    font-weight: 600 !important;
+    box-shadow: 0 0 14px rgba(226, 179, 108, 0.22) !important;
+}
+
+/* Minimal "Enjoy your movie!" confirmation card */
+.enjoy-card {
+    max-width: 620px;
+    margin: 2.2rem auto 1.6rem auto;
+    padding: 2.4rem 2.1rem;
+    text-align: center;
+    background: radial-gradient(ellipse 85% 90% at 50% 0%, rgba(226, 179, 108, 0.16) 0%, rgba(20, 20, 20, 0.86) 72%);
+    border: 1px solid rgba(226, 179, 108, 0.45);
+    border-radius: 22px;
+    box-shadow:
+        0 24px 56px rgba(0, 0, 0, 0.48),
+        0 0 32px rgba(226, 179, 108, 0.12),
+        inset 0 1px 0 rgba(255, 248, 235, 0.2);
+}
+
+.enjoy-eyebrow {
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.24em;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 0.65rem;
+}
+
+.enjoy-title {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: 2.5rem;
+    font-weight: 700;
+    line-height: 1.12;
+    color: #FFF8EB;
+    margin: 0 0 0.75rem 0;
+}
+
+.enjoy-message {
+    font-size: 1.1rem;
+    color: var(--gold-bright);
+    margin: 0 0 1.25rem 0;
+    font-weight: 500;
+}
+
+.enjoy-meta {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.45rem;
 }
 
 /* Profile bar & Auth panel */
@@ -2859,8 +2942,217 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                token_hash TEXT PRIMARY KEY,
+                username TEXT NOT NULL,
+                display_name TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
         conn.commit()
     _DB_INITIALIZED = True
+
+
+def _hash_session_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def create_persistent_session(username: str, display_name: str) -> str:
+    """Create a cryptographically random opaque session token in Firestore/SQLite."""
+    token = secrets.token_urlsafe(32)
+    token_hash = _hash_session_token(token)
+    now = _utc_now()
+
+    db = _get_firestore_db()
+    if db is not None:
+        try:
+            db.collection("user_sessions").document(token_hash).set(
+                {
+                    "username": username,
+                    "display_name": display_name,
+                    "created_at": now,
+                }
+            )
+            return token
+        except Exception as exc:
+            print(f"[Chitralahari] Failed to save Firestore session: {exc}")
+
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "INSERT OR REPLACE INTO user_sessions "
+                "(token_hash, username, display_name, created_at) VALUES (?, ?, ?, ?)",
+                (token_hash, username, display_name, now),
+            )
+            conn.commit()
+    except Exception as exc:
+        print(f"[Chitralahari] Failed to save SQLite session: {exc}")
+    return token
+
+
+def lookup_persistent_session(token: str) -> tuple[str, str] | None:
+    """Return (username, display_name) if token is valid, else None."""
+    cleaned = (token or "").strip()
+    if len(cleaned) < 16:
+        return None
+    token_hash = _hash_session_token(cleaned)
+
+    db = _get_firestore_db()
+    if db is not None:
+        try:
+            snap = db.collection("user_sessions").document(token_hash).get()
+            if snap.exists:
+                data = snap.to_dict() or {}
+                if data.get("username"):
+                    return (
+                        str(data["username"]),
+                        str(data.get("display_name") or data["username"]),
+                    )
+            return None
+        except Exception as exc:
+            print(f"[Chitralahari] Firestore session lookup failed: {exc}")
+            return None
+
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS user_sessions (
+                    token_hash TEXT PRIMARY KEY,
+                    username TEXT NOT NULL,
+                    display_name TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            row = conn.execute(
+                "SELECT username, display_name FROM user_sessions WHERE token_hash = ?",
+                (token_hash,),
+            ).fetchone()
+            if row:
+                return str(row["username"]), str(row["display_name"] or row["username"])
+    except Exception:
+        pass
+    return None
+
+
+def delete_persistent_session(token: str) -> None:
+    """Revoke a session token from Firestore/SQLite on Sign Out."""
+    cleaned = (token or "").strip()
+    if not cleaned:
+        return
+    token_hash = _hash_session_token(cleaned)
+
+    db = _get_firestore_db()
+    if db is not None:
+        try:
+            db.collection("user_sessions").document(token_hash).delete()
+        except Exception as exc:
+            print(f"[Chitralahari] Firestore session delete failed: {exc}")
+        return
+
+    try:
+        with _get_conn() as conn:
+            conn.execute(
+                "DELETE FROM user_sessions WHERE token_hash = ?",
+                (token_hash,),
+            )
+            conn.commit()
+    except Exception:
+        pass
+
+
+def render_session_sync_script() -> None:
+    """Sync persistent login token with browser localStorage safely (zero loops)."""
+    current_user = st.session_state.get("current_user")
+    token = str(st.session_state.get("session_token") or "")
+    should_clear = bool(st.session_state.pop("_clear_local_session", False))
+
+    if should_clear:
+        js_body = """
+        try {
+            parentWin.localStorage.removeItem("ch_session");
+            const url = new URL(parentWin.location.href);
+            if (url.searchParams.has("session")) {
+                url.searchParams.delete("session");
+                parentWin.history.replaceState({}, "", url.toString());
+            }
+        } catch (e) {}
+        """
+    elif current_user and token:
+        safe_token = json.dumps(token)
+        js_body = f"""
+        try {{
+            const tok = {safe_token};
+            parentWin.localStorage.setItem("ch_session", tok);
+            parentWin.sessionStorage.removeItem("ch_session_tried_" + tok);
+        }} catch (e) {{}}
+        """
+    else:
+        js_body = """
+        try {
+            const url = new URL(parentWin.location.href);
+            if (!url.searchParams.has("session")) {
+                const saved = parentWin.localStorage.getItem("ch_session");
+                if (saved && saved.length >= 16) {
+                    const guardKey = "ch_session_tried_" + saved;
+                    if (!parentWin.sessionStorage.getItem(guardKey)) {
+                        parentWin.sessionStorage.setItem(guardKey, "1");
+                        url.searchParams.set("session", saved);
+                        parentWin.location.replace(url.toString());
+                    }
+                }
+            }
+        } catch (e) {}
+        """
+
+    components.html(
+        f"<script>(function(){{const parentWin=window.parent;if(!parentWin)return;{js_body}}})();</script>",
+        height=0,
+        width=0,
+    )
+
+
+def restore_session_if_available() -> None:
+    """Auto sign-in from persistent session token on page reload or restart."""
+    if st.session_state.get("current_user"):
+        return
+    try:
+        raw_param = st.query_params.get("session", "")
+        token = str(raw_param).strip() if raw_param else ""
+    except Exception:
+        token = ""
+    if not token:
+        return
+
+    found = lookup_persistent_session(token)
+    if found:
+        norm_user, display_name = found
+        db_fb, db_wl = load_user_state(norm_user)
+        st.session_state["current_user"] = norm_user
+        st.session_state["display_name"] = display_name
+        st.session_state["session_token"] = token
+        st.session_state["feedback"] = db_fb
+        st.session_state["wishlist"] = db_wl
+    else:
+        try:
+            st.query_params.pop("session", None)
+        except Exception:
+            pass
+        st.session_state["_clear_local_session"] = True
 
 
 def _hash_password(password: str) -> str:
@@ -3160,20 +3452,30 @@ def delete_user_wishlist_item(username: str, title: str) -> None:
 def init_session_state() -> None:
     """Initialize all discovery, feedback, wishlist, auth, and rescue state keys."""
     st.session_state.setdefault("step", 1)
+    st.session_state.setdefault("active_view", "discover")
     st.session_state.setdefault("selected_language", LANGUAGES[0])
     st.session_state.setdefault("current_user", None)
     st.session_state.setdefault("display_name", "Guest")
+    st.session_state.setdefault("session_token", "")
     st.session_state.setdefault("show_auth_panel", False)
     st.session_state.setdefault("feedback", {})
     st.session_state.setdefault("wishlist", {})
     st.session_state.setdefault("more_count", 0)
     st.session_state.setdefault("shown_titles", [])
     st.session_state.setdefault("locked", False)
+    st.session_state.setdefault("locked_movie", None)
     st.session_state.setdefault("locked_titles", [])
     st.session_state.setdefault("custom_note", "")
     st.session_state.setdefault("audio_pref", "")
     st.session_state.setdefault("show_rescue_card", False)
     st.session_state.setdefault("prefs", {})
+
+
+def set_active_view(view: str) -> None:
+    """Switch between the Discover flow and dedicated Watchlist section."""
+    st.session_state["active_view"] = view
+    if view == "watchlist":
+        st.session_state["locked"] = False
 
 
 def open_auth_panel() -> None:
@@ -3189,13 +3491,29 @@ def continue_as_guest() -> None:
 
 
 def sign_out_user() -> None:
-    """Sign out to Guest mode and clear loaded account feedback/wishlist from memory."""
+    """Sign out completely, revoke persistent session token, and clear browser storage."""
+    token = str(st.session_state.get("session_token") or "")
+    if not token:
+        try:
+            token = str(st.query_params.get("session", "") or "")
+        except Exception:
+            token = ""
+    if token:
+        delete_persistent_session(token)
+    try:
+        st.query_params.pop("session", None)
+    except Exception:
+        pass
+    st.session_state["_clear_local_session"] = True
+    st.session_state["session_token"] = ""
     st.session_state["current_user"] = None
     st.session_state["display_name"] = "Guest"
     st.session_state["feedback"] = {}
     st.session_state["wishlist"] = {}
     st.session_state["show_auth_panel"] = False
+    st.session_state["active_view"] = "discover"
     st.session_state["locked"] = False
+    st.session_state["locked_movie"] = None
     st.session_state["locked_titles"] = []
     st.session_state["more_count"] = 0
     st.session_state["shown_titles"] = []
@@ -3207,7 +3525,9 @@ def sign_out_user() -> None:
 def reset_session() -> None:
     """Start a brand-new discovery session from Step 1 (preserving logged-in taste memory)."""
     st.session_state["step"] = 1
+    st.session_state["active_view"] = "discover"
     st.session_state["locked"] = False
+    st.session_state["locked_movie"] = None
     st.session_state["locked_titles"] = []
     st.session_state["more_count"] = 0
     st.session_state["shown_titles"] = []
@@ -3254,11 +3574,13 @@ def go_to_language_step() -> None:
 def start_fresh() -> None:
     """Clear current session's rounds, recs, and comment box & return to Step 1.
 
-    Strictly preserves any logged-in user's SQLite account history, feedback,
+    Strictly preserves any logged-in user's SQLite/Firestore history, feedback,
     and wishlist.
     """
     st.session_state["step"] = 1
+    st.session_state["active_view"] = "discover"
     st.session_state["locked"] = False
+    st.session_state["locked_movie"] = None
     st.session_state["locked_titles"] = []
     st.session_state["more_count"] = 0
     st.session_state["shown_titles"] = []
@@ -3325,14 +3647,31 @@ def remove_from_wishlist(title: str) -> None:
         delete_user_wishlist_item(current_user, title)
 
 
-def lock_watchlist() -> None:
-    """Switch to the celebratory locked watchlist screen."""
+def lock_movie_for_tonight(movie_data: dict) -> None:
+    """Auto-save a movie to Watchlist (Firebase/SQLite) and open the clean Enjoy screen."""
+    title = str(movie_data.get("title", "")).strip()
+    if not title:
+        return
+    set_movie_reaction(movie_data, "Missed")
+    st.session_state["locked_movie"] = dict(movie_data)
     st.session_state["locked"] = True
+    st.session_state["active_view"] = "discover"
+    st.session_state.pop("last_movies", None)
+    st.session_state["locked_titles"] = [title]
+
+
+def browse_more_after_lock() -> None:
+    """Return cleanly from the Enjoy confirmation screen back to Step 2."""
+    st.session_state["locked"] = False
+    st.session_state["locked_movie"] = None
+    st.session_state["active_view"] = "discover"
+    st.session_state["step"] = 2
 
 
 def unlock_watchlist() -> None:
-    """Return from the locked watchlist view back to the active picks."""
+    """Return from the locked confirmation screen back to the active view."""
     st.session_state["locked"] = False
+    st.session_state["locked_movie"] = None
 
 
 def is_uncertain_response(text: str) -> bool:
@@ -4052,12 +4391,37 @@ def render_movie_card(
 
 
 def render_profile_bar_and_auth() -> None:
-    """Render the sleek top-right profile bar and optional Sign In / Create Account panel."""
+    """Render top navigation (Discover / Watchlist), profile bar, and Auth panel."""
     current_user = st.session_state.get("current_user")
     display_name = html.escape(str(st.session_state.get("display_name") or "Guest"))
     saved_count = len(st.session_state.get("feedback", {}))
+    wl_count = len(st.session_state.get("wishlist", {}))
+    active_view = st.session_state.get("active_view", "discover")
 
-    _, chip_col, btn_col = st.columns([5.2, 2.7, 1.9], vertical_alignment="center")
+    nav_d, nav_w, _, chip_col, btn_col = st.columns(
+        [1.55, 1.9, 2.25, 2.55, 1.75], vertical_alignment="center"
+    )
+    with nav_d:
+        with st.container(key="top_nav_discover"):
+            st.button(
+                "✦ Discover",
+                key="nav_discover_btn",
+                type="primary" if active_view == "discover" else "secondary",
+                on_click=set_active_view,
+                args=("discover",),
+                use_container_width=True,
+            )
+    with nav_w:
+        wl_label = f"Watchlist ({wl_count})" if wl_count else "Watchlist"
+        with st.container(key="top_nav_watchlist"):
+            st.button(
+                wl_label,
+                key="nav_watchlist_btn",
+                type="primary" if active_view == "watchlist" else "secondary",
+                on_click=set_active_view,
+                args=("watchlist",),
+                use_container_width=True,
+            )
     with chip_col:
         if current_user:
             saved_label = "1 saved" if saved_count == 1 else f"{saved_count} saved"
@@ -4151,11 +4515,17 @@ def render_profile_bar_and_auth() -> None:
                         ok, result, norm_user = authenticate_user(si_user, si_pass)
                         if ok:
                             db_fb, db_wl = load_user_state(norm_user)
+                            new_token = create_persistent_session(norm_user, result)
                             st.session_state["current_user"] = norm_user
                             st.session_state["display_name"] = result
+                            st.session_state["session_token"] = new_token
                             st.session_state["feedback"] = db_fb
                             st.session_state["wishlist"] = db_wl
                             st.session_state["show_auth_panel"] = False
+                            try:
+                                st.query_params["session"] = new_token
+                            except Exception:
+                                pass
                             synced_n = len(db_fb)
                             synced_txt = (
                                 f"{synced_n} taste notes synced"
@@ -4187,8 +4557,14 @@ def render_profile_bar_and_auth() -> None:
                     if su_submit:
                         ok, result, norm_user = create_user(su_user, su_pass)
                         if ok:
+                            new_token = create_persistent_session(norm_user, result)
                             st.session_state["current_user"] = norm_user
                             st.session_state["display_name"] = result
+                            st.session_state["session_token"] = new_token
+                            try:
+                                st.query_params["session"] = new_token
+                            except Exception:
+                                pass
                             for title, item in st.session_state.get("wishlist", {}).items():
                                 save_user_reaction(norm_user, item, "Missed")
                             for title, rx in st.session_state.get("feedback", {}).items():
@@ -4306,33 +4682,51 @@ def run_recommendation_fetch(
     return True
 
 
-def render_wishlist_section(allow_remove: bool = True) -> None:
-    """Render the persistent Wishlist (Missed) section with per-movie Lock toggle."""
+def render_watchlist_page() -> None:
+    """Dedicated, calm Watchlist view separated from the recommendation & lock flow."""
     wishlist = st.session_state.get("wishlist", {})
+    logo_html = render_logo_html(compact=True)
+    st.markdown(
+        '<div class="step2-header-compact">'
+        f'{logo_html}'
+        '<h1 class="hero-title">Watchlist</h1>'
+        '<p class="hero-tagline">Saved picks waiting for the right night.</p>'
+        '</div>'
+        '<div class="horizon-rule"></div>',
+        unsafe_allow_html=True,
+    )
+
     if not wishlist:
+        st.markdown(
+            '<div class="empty-state">'
+            '<p>Your Watchlist is empty right now.</p>'
+            '<p>Mark any film <strong>Missed</strong> or <strong>Lock</strong> it to save it here automatically.</p>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        _, cta_col, _ = st.columns([3.5, 3.0, 3.5])
+        with cta_col:
+            with st.container(key="new_session_btn"):
+                st.button(
+                    "✦ Discover Movies",
+                    key="wl_empty_discover_btn",
+                    on_click=set_active_view,
+                    args=("discover",),
+                    use_container_width=True,
+                )
         return
 
-    locked_titles = [
-        t for t in st.session_state.get("locked_titles", []) if t in wishlist
-    ]
-    st.session_state["locked_titles"] = locked_titles
-
     count = len(wishlist)
-    locked_n = len(locked_titles)
     count_label = "1 film saved" if count == 1 else f"{count} films saved"
-    if locked_n:
-        count_label += f" · {locked_n} locked for tonight"
-
     st.markdown(
         '<div class="wishlist-header">'
-        '<h3 class="wishlist-title">✦ Your Wishlist (Missed)</h3>'
+        '<h3 class="wishlist-title">✦ Saved Films</h3>'
         f'<span class="wishlist-count">{count_label}</span>'
         '</div>',
         unsafe_allow_html=True,
     )
 
     for idx, (title, item) in enumerate(list(wishlist.items()), start=1):
-        is_locked = title in locked_titles
         safe_title = html.escape(str(item.get("title", title)))
         safe_year = html.escape(str(item.get("year", "")))
         safe_lang = html.escape(str(item.get("language", "")))
@@ -4340,54 +4734,40 @@ def render_wishlist_section(allow_remove: bool = True) -> None:
         safe_platform = html.escape(
             str(item.get("streaming_platform") or "Check local OTT availability")
         )
-        locked_cls = " locked" if is_locked else ""
-        final_tag = (
-            '<span class="wishlist-final-tag">✦ Tonight</span>' if is_locked else ""
-        )
 
         item_html = (
-            f'<div class="wishlist-item{locked_cls}">'
+            '<div class="wishlist-item">'
             '<div>'
             f'<span class="wishlist-item-title">{safe_title} ({safe_year})</span>'
             f'<span class="wishlist-item-meta">{safe_lang} · {safe_runtime}</span>'
-            f'{final_tag}'
             '</div>'
             f'<span class="badge badge-ott">▶ {safe_platform}</span>'
             '</div>'
         )
-
-        if allow_remove:
-            info_col, lock_col, rm_col = st.columns(
-                [6.9, 1.55, 1.55], vertical_alignment="center"
-            )
-            with info_col:
-                st.markdown(item_html, unsafe_allow_html=True)
-            with lock_col:
-                with st.container(key=f"wl_lock_{idx}_{make_safe_key(title)}"):
-                    st.button(
-                        "✦ Locked" if is_locked else "Lock",
-                        key=f"wl_lock_btn_{idx}_{make_safe_key(title)}",
-                        type="primary" if is_locked else "secondary",
-                        on_click=toggle_wishlist_lock,
-                        args=(title,),
-                        use_container_width=True,
-                    )
-            with rm_col:
-                with st.container(key=f"wl_rm_{idx}_{make_safe_key(title)}"):
-                    st.button(
-                        "Remove",
-                        key=f"wl_remove_btn_{idx}_{make_safe_key(title)}",
-                        on_click=remove_from_wishlist,
-                        args=(title,),
-                        use_container_width=True,
-                    )
-        else:
+        info_col, lock_col, rm_col = st.columns(
+            [6.8, 1.65, 1.55], vertical_alignment="center"
+        )
+        with info_col:
             st.markdown(item_html, unsafe_allow_html=True)
-
-
-# ---------------------------------------------------------------------------
-# UI Layout
-# ---------------------------------------------------------------------------
+        with lock_col:
+            with st.container(key=f"wl_lock_{idx}_{make_safe_key(title)}"):
+                st.button(
+                    "✦ Lock",
+                    key=f"wl_lock_btn_{idx}_{make_safe_key(title)}",
+                    type="primary",
+                    on_click=lock_movie_for_tonight,
+                    args=(item,),
+                    use_container_width=True,
+                )
+        with rm_col:
+            with st.container(key=f"wl_rm_{idx}_{make_safe_key(title)}"):
+                st.button(
+                    "Remove",
+                    key=f"wl_remove_btn_{idx}_{make_safe_key(title)}",
+                    on_click=remove_from_wishlist,
+                    args=(title,),
+                    use_container_width=True,
+                )
 
 
 def main() -> None:
@@ -4398,13 +4778,91 @@ def main() -> None:
     api_key = _get_gemini_api_key()
 
     init_session_state()
+    restore_session_if_available()
+    render_session_sync_script()
     render_profile_bar_and_auth()
+
+    if st.session_state.get("active_view") == "watchlist":
+        render_watchlist_page()
+        st.markdown(
+            '<div class="app-footer">CHITRALAHARI · YOUR VIBE, OUR CINEMA WAVE</div>',
+            unsafe_allow_html=True,
+        )
+        return
 
     step = st.session_state["step"]
     selected_language = st.session_state["selected_language"]
     if selected_language not in LANGUAGES:
         selected_language = LANGUAGES[0]
         st.session_state["selected_language"] = selected_language
+
+    # Ultra-clean Lock Confirmation Screen — hides recommendations & clutter
+    if st.session_state.get("locked") and st.session_state.get("locked_movie"):
+        lm = st.session_state["locked_movie"]
+        raw_t = str(lm.get("title", ""))
+        raw_y = str(lm.get("year", ""))
+        raw_l = str(lm.get("language", ""))
+        safe_t = html.escape(raw_t)
+        safe_y = html.escape(raw_y)
+        safe_l = html.escape(raw_l)
+        safe_r = html.escape(str(lm.get("runtime", "")))
+        safe_p = html.escape(
+            str(lm.get("streaming_platform") or "Check local OTT availability")
+        )
+        direct_trailer = str(lm.get("trailer_url") or "").strip()
+        if direct_trailer.startswith(("https://www.youtube.com/", "https://youtu.be/")):
+            t_url = html.escape(direct_trailer, quote=True)
+        else:
+            t_q = f"{raw_t} {raw_y} {raw_l} official trailer".strip()
+            t_url = html.escape(
+                f"https://www.youtube.com/results?search_query={quote_plus(t_q)}",
+                quote=True,
+            )
+
+        meta_badges = ""
+        if safe_l:
+            meta_badges += f'<span class="badge badge-lang">{safe_l}</span>'
+        if safe_r:
+            meta_badges += f'<span class="badge badge-runtime">{safe_r}</span>'
+        meta_badges += f'<span class="badge badge-ott">▶ {safe_p}</span>'
+        meta_badges += (
+            f'<a class="badge badge-trailer" href="{t_url}" target="_blank" '
+            'rel="noopener noreferrer">▶ Trailer</a>'
+        )
+
+        st.markdown(
+            '<div class="enjoy-card">'
+            '<div class="enjoy-eyebrow">✦ Locked for Tonight</div>'
+            f'<h2 class="enjoy-title">{safe_t} ({safe_y})</h2>'
+            '<p class="enjoy-message">Enjoy your movie!</p>'
+            f'<div class="enjoy-meta">{meta_badges}</div>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+
+        _, b1, b2, _ = st.columns([2.5, 2.5, 2.5, 2.5], gap="medium")
+        with b1:
+            with st.container(key="back_to_lang_btn"):
+                st.button(
+                    "Browse More",
+                    key="browse_more_after_lock_btn",
+                    on_click=browse_more_after_lock,
+                    use_container_width=True,
+                )
+        with b2:
+            with st.container(key="start_fresh_action"):
+                st.button(
+                    "↺ Start Fresh",
+                    key="start_fresh_after_lock_btn",
+                    on_click=start_fresh,
+                    use_container_width=True,
+                )
+
+        st.markdown(
+            '<div class="app-footer">CHITRALAHARI · YOUR VIBE, OUR CINEMA WAVE</div>',
+            unsafe_allow_html=True,
+        )
+        return
 
     if step == 1:
         # ------------------------------------------------------------------
@@ -4473,112 +4931,7 @@ def main() -> None:
             unsafe_allow_html=True,
         )
 
-        if st.session_state.get("locked"):
-            # --------------------------------------------------------------
-            # Locked Watchlist Celebration View
-            # --------------------------------------------------------------
-            wishlist = st.session_state.get("wishlist", {})
-            locked_titles = [
-                t for t in st.session_state.get("locked_titles", []) if t in wishlist
-            ]
-            if locked_titles:
-                chosen_movies = [wishlist[t] for t in locked_titles]
-                other_wishlist = [
-                    item for t, item in wishlist.items() if t not in locked_titles
-                ]
-                badge_label = (
-                    "✦ Tonight’s Final Pick"
-                    if len(chosen_movies) == 1
-                    else f"✦ Tonight’s Final Picks ({len(chosen_movies)})"
-                )
-                sub_msg = (
-                    "Your individually locked pick from the Wishlist is ready for showtime."
-                    if len(chosen_movies) == 1
-                    else "Your individually locked picks from the Wishlist are ready for showtime."
-                )
-            elif wishlist:
-                chosen_movies = list(wishlist.values())
-                other_wishlist = []
-                badge_label = ""
-                sub_msg = "Your saved Wishlist picks are queued up for movie night."
-            else:
-                chosen_movies = list(st.session_state.get("last_movies") or [])
-                other_wishlist = []
-                badge_label = ""
-                sub_msg = "No films were marked Missed, so here are your final curated picks."
-
-            st.markdown(
-                '<div class="locked-hero">'
-                '<div class="locked-eyebrow">✦ Session Complete</div>'
-                '<h2 class="locked-title">Tonight’s Watchlist Locked</h2>'
-                f'<p class="locked-sub">{html.escape(sub_msg)}</p>'
-                '</div>',
-                unsafe_allow_html=True,
-            )
-
-            if badge_label:
-                st.markdown(
-                    f'<div class="final-pick-banner">{html.escape(badge_label)}</div>',
-                    unsafe_allow_html=True,
-                )
-
-            cards_html = "".join(
-                render_movie_card(idx, movie)
-                for idx, movie in enumerate(chosen_movies, start=1)
-            )
-            st.markdown(cards_html, unsafe_allow_html=True)
-
-            if other_wishlist:
-                other_count = len(other_wishlist)
-                other_label = (
-                    "1 other saved film"
-                    if other_count == 1
-                    else f"{other_count} other saved films"
-                )
-                st.markdown(
-                    '<div class="wishlist-header">'
-                    '<h3 class="wishlist-title">Saved for Another Night</h3>'
-                    f'<span class="wishlist-count">{other_label}</span>'
-                    '</div>',
-                    unsafe_allow_html=True,
-                )
-                for item in other_wishlist:
-                    safe_t = html.escape(str(item.get("title", "")))
-                    safe_y = html.escape(str(item.get("year", "")))
-                    safe_l = html.escape(str(item.get("language", "")))
-                    safe_r = html.escape(str(item.get("runtime", "")))
-                    safe_p = html.escape(
-                        str(item.get("streaming_platform") or "Check local OTT availability")
-                    )
-                    st.markdown(
-                        '<div class="wishlist-item">'
-                        '<div>'
-                        f'<span class="wishlist-item-title">{safe_t} ({safe_y})</span>'
-                        f'<span class="wishlist-item-meta">{safe_l} · {safe_r}</span>'
-                        '</div>'
-                        f'<span class="badge badge-ott">▶ {safe_p}</span>'
-                        '</div>',
-                        unsafe_allow_html=True,
-                    )
-
-            act_left, _, act_right = st.columns([2.6, 3.6, 2.8])
-            with act_left:
-                with st.container(key="back_to_lang_btn"):
-                    st.button(
-                        "← Back to Picks",
-                        key="unlock_picks_btn",
-                        on_click=unlock_watchlist,
-                        use_container_width=True,
-                    )
-            with act_right:
-                with st.container(key="new_session_btn"):
-                    st.button(
-                        "✦ Start New Session",
-                        key="start_new_session_btn",
-                        on_click=reset_session,
-                        use_container_width=True,
-                    )
-        else:
+        if True:
             meta = LANG_META.get(selected_language, {"label": selected_language, "native": ""})
             chip_label = html.escape(meta["label"])
             chip_native = html.escape(meta["native"])
@@ -4790,8 +5143,8 @@ def main() -> None:
 
                     current_reaction = feedback.get(movie["title"])
                     with st.container(key=f"liquid_rx_dock_{round_num}_{idx}"):
-                        r_cols = st.columns([1.0, 1.0, 1.22, 1.22], gap="small")
-                        for r_col, (reaction_key, reaction_label) in zip(r_cols, REACTIONS):
+                        r_cols = st.columns([1.0, 1.0, 1.22, 1.22, 1.05], gap="small")
+                        for r_col, (reaction_key, reaction_label) in zip(r_cols[:4], REACTIONS):
                             is_active = current_reaction == reaction_key
                             btn_label = f"✦ {reaction_label}" if is_active else reaction_label
                             safe_slug = f"{round_num}_{idx}_{make_safe_key(reaction_key)}"
@@ -4805,20 +5158,22 @@ def main() -> None:
                                         args=(movie, reaction_key),
                                         use_container_width=True,
                                     )
+                        with r_cols[4]:
+                            with st.container(key=f"wl_lock_card_{round_num}_{idx}"):
+                                st.button(
+                                    "✦ Lock",
+                                    key=f"lock_card_btn_{round_num}_{idx}",
+                                    type="primary",
+                                    on_click=lock_movie_for_tonight,
+                                    args=(movie,),
+                                    use_container_width=True,
+                                )
 
                     st.markdown('<div class="card-spacer"></div>', unsafe_allow_html=True)
 
-                # Lock, More & Start Fresh Action Row
+                # Clean Bottom Action Row (More + Start Fresh)
                 st.markdown('<div class="action-divider"></div>', unsafe_allow_html=True)
-                lock_col, more_col, fresh_col = st.columns([2.1, 2.1, 1.4], gap="medium")
-                with lock_col:
-                    with st.container(key="lock_action_btn"):
-                        st.button(
-                            "✦ Lock Watchlist",
-                            key="lock_btn_inner",
-                            on_click=lock_watchlist,
-                            use_container_width=True,
-                        )
+                more_col, fresh_col = st.columns([2.6, 1.6], gap="medium")
                 with more_col:
                     with st.container(key="more_action_btn"):
                         more_clicked = st.button(
@@ -4856,9 +5211,6 @@ def main() -> None:
                     if ok:
                         st.session_state["more_count"] = next_more
                         st.rerun()
-
-                # Persistent Wishlist (Missed) Section
-                render_wishlist_section(allow_remove=True)
 
                 # 10-Round Comment Box & "I don't know" Rescue Flow
                 if st.session_state.get("more_count", 0) >= RESCUE_ROUND_THRESHOLD:
@@ -4972,7 +5324,6 @@ def main() -> None:
                 if excluded:
                     st.caption(f"Excluded from picks: {', '.join(excluded)}")
             else:
-                render_wishlist_section(allow_remove=True)
                 st.markdown(
                     '<div class="empty-state">'
                     '<p>Set your mood, runtime, and company above, then hit Recommend.</p>'

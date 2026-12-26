@@ -1,14 +1,18 @@
 """Chitralahari — A calm, earthy movie recommender powered by Gemini 2.5 Flash."""
 
+import base64
 import html
+import io
 import json
 import os
 import re
+from pathlib import Path
 
 import streamlit as st
 from dotenv import load_dotenv
 from google import genai
 from google.genai import errors, types
+from PIL import Image
 from pydantic import BaseModel, Field
 
 # Load environment variables from a local .env file (if present)
@@ -19,6 +23,7 @@ load_dotenv()
 # ---------------------------------------------------------------------------
 
 MODEL_NAME = "gemini-2.5-flash"
+ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 
 LANGUAGES = [
     "Telugu",
@@ -27,8 +32,40 @@ LANGUAGES = [
     "Tamil",
     "English",
     "Korean",
-    "Any",
 ]
+
+LANG_META = {
+    "Telugu": {
+        "native": "తెలుగు",
+        "image": "telugu.png",
+        "tint": "linear-gradient(160deg, #EFE1C8 0%, #DFC8A2 100%)",
+    },
+    "Hindi": {
+        "native": "हिन्दी",
+        "image": "hindi.png",
+        "tint": "linear-gradient(160deg, #DDE8EA 0%, #C5D7DB 100%)",
+    },
+    "Malayalam": {
+        "native": "മലയാളം",
+        "image": "malayalam.png",
+        "tint": "linear-gradient(160deg, #E5DDD9 0%, #CEBFB8 100%)",
+    },
+    "Tamil": {
+        "native": "தமிழ்",
+        "image": "tamil.png",
+        "tint": "linear-gradient(160deg, #F0DDD6 0%, #DFC0B4 100%)",
+    },
+    "English": {
+        "native": "English",
+        "image": "english.png",
+        "tint": "linear-gradient(160deg, #DEE2DC 0%, #C6CEC2 100%)",
+    },
+    "Korean": {
+        "native": "한국어",
+        "image": "korean.png",
+        "tint": "linear-gradient(160deg, #E4E1DB 0%, #CFC9BE 100%)",
+    },
+}
 
 MOODS = [
     "Light Comedy",
@@ -119,6 +156,7 @@ CUSTOM_CSS = """
     --accent-sage: #586952;
     --accent-sage-soft: #E5EAE1;
     --accent-clay-soft: #F1E3DA;
+    --accent-gold: #D19B52;
 }
 
 /* Main canvas */
@@ -129,8 +167,8 @@ CUSTOM_CSS = """
 }
 
 .block-container {
-    max-width: 780px;
-    padding-top: 2.2rem;
+    max-width: 960px;
+    padding-top: 2rem;
     padding-bottom: 3rem;
 }
 
@@ -174,12 +212,12 @@ section[data-testid="stSidebar"] a {
     text-underline-offset: 2px;
 }
 
-/* Brand Header */
+/* Brand Header & Sparkle Reveal Title */
 .hero-wrap {
     text-align: center;
-    padding: 0.4rem 0 1.6rem 0;
+    padding: 0.4rem 0 1.45rem 0;
     border-bottom: 1px solid var(--border-sand);
-    margin-bottom: 1.6rem;
+    margin-bottom: 1.45rem;
 }
 
 .hero-eyebrow {
@@ -192,17 +230,156 @@ section[data-testid="stSidebar"] a {
     background-color: var(--accent-sage-soft);
     padding: 0.28rem 0.85rem;
     border-radius: 999px;
-    margin-bottom: 0.65rem;
+    margin-bottom: 0.55rem;
+}
+
+.hero-title-stage {
+    position: relative;
+    display: inline-block;
+    padding: 0 0.9rem;
+    line-height: 1.08;
 }
 
 .hero-title {
     font-family: 'Cormorant Garamond', Georgia, serif;
-    font-size: 3.1rem;
+    font-size: 3.35rem;
     font-weight: 700;
-    line-height: 1.05;
-    color: var(--text-primary);
+    line-height: 1.06;
     margin: 0;
     letter-spacing: -0.01em;
+    background: linear-gradient(
+        100deg,
+        #2F2923 0%,
+        #2F2923 36%,
+        #9C5A3C 47%,
+        #E2B36C 52%,
+        #9C5A3C 57%,
+        #2F2923 68%,
+        #2F2923 100%
+    );
+    background-size: 260% 100%;
+    background-position: 100% 0;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: #2F2923;
+    clip-path: inset(0 100% 0 0);
+    animation:
+        titleReveal 1.45s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards,
+        titleShimmer 2.0s ease-in-out 0.12s forwards;
+}
+
+.sparkle-runner {
+    position: absolute;
+    top: 48%;
+    left: 0.5rem;
+    font-size: 1.25rem;
+    line-height: 1;
+    color: var(--accent-gold);
+    text-shadow: 0 0 12px rgba(226, 179, 108, 0.95), 0 0 22px rgba(156, 90, 60, 0.55);
+    pointer-events: none;
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.4) rotate(0deg);
+    animation: sparkleSweep 1.45s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+}
+
+.sparkle-dot {
+    position: absolute;
+    color: var(--accent-gold);
+    pointer-events: none;
+    opacity: 0;
+    text-shadow: 0 0 8px rgba(226, 179, 108, 0.85);
+}
+
+.sparkle-dot.s1 {
+    top: 6%;
+    left: 18%;
+    font-size: 0.72rem;
+    animation: twinklePop 0.9s ease-out 0.38s forwards;
+}
+
+.sparkle-dot.s2 {
+    bottom: 8%;
+    left: 51%;
+    font-size: 0.65rem;
+    animation: twinklePop 0.95s ease-out 0.68s forwards;
+}
+
+.sparkle-dot.s3 {
+    top: 12%;
+    right: 12%;
+    font-size: 0.8rem;
+    animation: twinklePop 1.0s ease-out 1.08s forwards;
+}
+
+@keyframes titleReveal {
+    0% {
+        clip-path: inset(0 100% 0 0);
+    }
+    100% {
+        clip-path: inset(0 -4% 0 0);
+    }
+}
+
+@keyframes titleShimmer {
+    0% {
+        background-position: 100% 0;
+    }
+    70% {
+        background-position: 28% 0;
+    }
+    100% {
+        background-position: 0% 0;
+    }
+}
+
+@keyframes sparkleSweep {
+    0% {
+        left: 0.5rem;
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.35) rotate(0deg);
+    }
+    12% {
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.15) rotate(45deg);
+    }
+    82% {
+        left: calc(100% - 0.5rem);
+        opacity: 1;
+        transform: translate(-50%, -50%) scale(1.0) rotate(180deg);
+    }
+    100% {
+        left: calc(100% - 0.2rem);
+        opacity: 0;
+        transform: translate(-50%, -50%) scale(0.3) rotate(225deg);
+    }
+}
+
+@keyframes twinklePop {
+    0% {
+        opacity: 0;
+        transform: scale(0.3) rotate(0deg);
+    }
+    40% {
+        opacity: 0.95;
+        transform: scale(1.15) rotate(45deg);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(0.5) rotate(90deg);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .hero-title {
+        clip-path: none;
+        animation: none;
+        background-position: 0% 0;
+    }
+    .sparkle-runner,
+    .sparkle-dot {
+        display: none;
+    }
 }
 
 .hero-tagline {
@@ -210,7 +387,224 @@ section[data-testid="stSidebar"] a {
     font-style: italic;
     font-size: 1.28rem;
     color: var(--text-secondary);
-    margin: 0.4rem 0 0 0;
+    margin: 0.35rem 0 0 0;
+}
+
+/* Language Picker Section */
+.section-label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-bottom: 0.65rem;
+}
+
+.section-label {
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+
+.section-current {
+    font-size: 0.82rem;
+    color: var(--accent-terracotta-dark);
+    font-weight: 500;
+}
+
+/* Remove gap inside each language tile so card + button merge seamlessly */
+div[class*="st-key-lang_tile_"] {
+    gap: 0 !important;
+}
+
+div[class*="st-key-lang_tile_"] div[data-testid="stVerticalBlock"] {
+    gap: 0 !important;
+}
+
+div[class*="st-key-lang_tile_"] div[data-testid="stElementContainer"] {
+    margin-bottom: 0 !important;
+}
+
+div[class*="st-key-lang_tile_"] div[data-testid="stMarkdownContainer"] {
+    margin-bottom: 0 !important;
+}
+
+.lang-card {
+    position: relative;
+    border-radius: 14px 14px 0 0;
+    border: 1.5px solid var(--border-sand);
+    border-bottom: none;
+    background-color: var(--bg-card);
+    overflow: hidden;
+    transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+    box-shadow: 0 4px 12px rgba(74, 58, 42, 0.05);
+}
+
+.lang-card.selected {
+    border-color: var(--accent-terracotta);
+    box-shadow: 0 8px 20px rgba(156, 90, 60, 0.18);
+}
+
+.lang-card-stage {
+    position: relative;
+    height: 118px;
+    width: 100%;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 8px 6px 0 6px;
+    overflow: hidden;
+}
+
+.lang-card-stage img {
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: 100%;
+    object-fit: contain;
+    object-position: bottom center;
+    display: block;
+    filter: drop-shadow(0 4px 10px rgba(47, 41, 35, 0.18));
+    transition: transform 0.22s ease;
+}
+
+.lang-card.selected .lang-card-stage img {
+    transform: scale(1.04);
+}
+
+.lang-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 100%;
+    padding-bottom: 10px;
+    color: #544B41;
+}
+
+.lang-placeholder-glyph {
+    font-family: 'Cormorant Garamond', Georgia, serif;
+    font-size: 2.35rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #463E35;
+}
+
+.lang-placeholder-wave {
+    font-size: 0.68rem;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: var(--accent-sage);
+    margin-top: 0.35rem;
+    font-weight: 600;
+}
+
+.lang-card-native {
+    text-align: center;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    background-color: var(--bg-card);
+    padding: 0.32rem 0.25rem 0.15rem 0.25rem;
+    line-height: 1.2;
+}
+
+.lang-card.selected .lang-card-native {
+    color: var(--accent-terracotta-dark);
+    font-weight: 600;
+    background-color: #FCF6F1;
+}
+
+.lang-check {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background-color: var(--accent-terracotta);
+    color: #FBF8F3;
+    font-size: 0.68rem;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(126, 69, 44, 0.35);
+    z-index: 2;
+}
+
+/* Language tile buttons (attached directly under each portrait card) */
+div[class*="st-key-lang_tile_"] div[data-testid="stButton"] > button {
+    border-radius: 0 0 14px 14px !important;
+    padding: 0.42rem 0.3rem !important;
+    font-size: 0.86rem !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.01em;
+    min-height: 2.2rem !important;
+    box-shadow: none !important;
+    transform: none !important;
+}
+
+div[class*="st-key-lang_tile_"] button[kind="secondary"],
+div[class*="st-key-lang_tile_"] button[data-testid="stBaseButton-secondary"] {
+    background-color: var(--bg-card) !important;
+    color: var(--text-primary) !important;
+    border: 1.5px solid var(--border-sand) !important;
+    border-top: 1px solid #EAE0D0 !important;
+}
+
+div[class*="st-key-lang_tile_"] button[kind="secondary"]:hover,
+div[class*="st-key-lang_tile_"] button[data-testid="stBaseButton-secondary"]:hover {
+    background-color: var(--accent-clay-soft) !important;
+    border-color: var(--accent-terracotta) !important;
+    color: var(--accent-terracotta-dark) !important;
+}
+
+div[class*="st-key-lang_tile_"] button[kind="primary"],
+div[class*="st-key-lang_tile_"] button[data-testid="stBaseButton-primary"] {
+    background-color: var(--accent-terracotta) !important;
+    color: #FBF8F3 !important;
+    border: 1.5px solid var(--accent-terracotta) !important;
+    border-top: none !important;
+}
+
+div[class*="st-key-lang_tile_"] button[kind="primary"]:hover,
+div[class*="st-key-lang_tile_"] button[data-testid="stBaseButton-primary"]:hover {
+    background-color: var(--accent-terracotta-dark) !important;
+    border-color: var(--accent-terracotta-dark) !important;
+}
+
+/* Optional subtle "Any language" chip */
+div[class*="st-key-lang_any_btn"] div[data-testid="stButton"] > button {
+    border-radius: 999px !important;
+    padding: 0.25rem 0.9rem !important;
+    font-size: 0.78rem !important;
+    font-weight: 500 !important;
+    min-height: 1.9rem !important;
+    box-shadow: none !important;
+}
+
+div[class*="st-key-lang_any_btn"] button[kind="secondary"],
+div[class*="st-key-lang_any_btn"] button[data-testid="stBaseButton-secondary"] {
+    background-color: transparent !important;
+    color: var(--text-secondary) !important;
+    border: 1px solid var(--border-strong) !important;
+}
+
+div[class*="st-key-lang_any_btn"] button[kind="secondary"]:hover,
+div[class*="st-key-lang_any_btn"] button[data-testid="stBaseButton-secondary"]:hover {
+    background-color: var(--accent-sage-soft) !important;
+    border-color: var(--accent-sage) !important;
+    color: var(--accent-sage) !important;
+}
+
+div[class*="st-key-lang_any_btn"] button[kind="primary"],
+div[class*="st-key-lang_any_btn"] button[data-testid="stBaseButton-primary"] {
+    background-color: var(--accent-sage) !important;
+    color: #FBF8F3 !important;
+    border: 1px solid var(--accent-sage) !important;
 }
 
 /* Labels & Inputs */
@@ -259,13 +653,13 @@ div[data-testid="stForm"] {
     background-color: var(--bg-card);
     border: 1px solid var(--border-sand);
     border-radius: 16px;
-    padding: 1.5rem 1.5rem 1.25rem 1.5rem;
+    padding: 1.4rem 1.5rem 1.25rem 1.5rem;
+    margin-top: 0.85rem;
     box-shadow: 0 8px 24px rgba(74, 58, 42, 0.05);
 }
 
 /* Primary Recommend button */
-div[data-testid="stFormSubmitButton"] > button,
-div[data-testid="stButton"] > button {
+div[data-testid="stFormSubmitButton"] > button {
     background-color: var(--accent-terracotta) !important;
     color: #FBF8F3 !important;
     border: none !important;
@@ -279,14 +673,12 @@ div[data-testid="stButton"] > button {
     box-shadow: 0 4px 12px rgba(156, 90, 60, 0.2);
 }
 
-div[data-testid="stFormSubmitButton"] > button:hover,
-div[data-testid="stButton"] > button:hover {
+div[data-testid="stFormSubmitButton"] > button:hover {
     background-color: var(--accent-terracotta-dark) !important;
     transform: translateY(-1px);
 }
 
-div[data-testid="stFormSubmitButton"] > button:active,
-div[data-testid="stButton"] > button:active {
+div[data-testid="stFormSubmitButton"] > button:active {
     transform: translateY(0px);
 }
 
@@ -453,6 +845,15 @@ div[data-testid="stButton"] > button:active {
 div[data-testid="stAlert"] {
     border-radius: 12px;
 }
+
+@media (max-width: 780px) {
+    .hero-title {
+        font-size: 2.55rem;
+    }
+    .lang-card-stage {
+        height: 98px;
+    }
+}
 </style>
 """
 
@@ -460,6 +861,60 @@ div[data-testid="stAlert"] {
 # ---------------------------------------------------------------------------
 # Helper Functions
 # ---------------------------------------------------------------------------
+
+
+@st.cache_data(show_spinner=False)
+def load_language_image_uri(filename: str) -> str | None:
+    """Load, resize, and base64-encode a PNG from assets/ for crisp, fast cards."""
+    image_path = ASSETS_DIR / filename
+    if not image_path.is_file():
+        return None
+
+    with Image.open(image_path) as img:
+        rgba = img.convert("RGBA")
+        rgba.thumbnail((420, 420), Image.Resampling.LANCZOS)
+        buffer = io.BytesIO()
+        rgba.save(buffer, format="PNG", optimize=True)
+
+    encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return f"data:image/png;base64,{encoded}"
+
+
+def select_language(lang: str) -> None:
+    """Update the active language in session state."""
+    st.session_state["selected_language"] = lang
+
+
+def render_language_card_html(lang: str, is_selected: bool) -> str:
+    """Build the escaped HTML upper card for a language tile."""
+    meta = LANG_META[lang]
+    native = html.escape(meta["native"])
+    tint = meta["tint"]
+    selected_cls = " selected" if is_selected else ""
+    check_html = '<span class="lang-check">✓</span>' if is_selected else ""
+
+    image_uri = load_language_image_uri(meta["image"])
+    if image_uri:
+        stage_inner = (
+            f'<img src="{image_uri}" alt="{html.escape(lang)} cinema" loading="eager" />'
+        )
+    else:
+        stage_inner = (
+            '<div class="lang-placeholder">'
+            f'<span class="lang-placeholder-glyph">{native[0]}</span>'
+            '<span class="lang-placeholder-wave">Cinema</span>'
+            '</div>'
+        )
+
+    return (
+        f'<div class="lang-card{selected_cls}">'
+        f'{check_html}'
+        f'<div class="lang-card-stage" style="background: {tint};">'
+        f'{stage_inner}'
+        '</div>'
+        f'<div class="lang-card-native">{native}</div>'
+        '</div>'
+    )
 
 
 def resolve_api_key(sidebar_key: str) -> tuple[str, str]:
@@ -674,6 +1129,7 @@ def render_movie_card(index: int, movie: MovieRecommendation) -> str:
 
 def main() -> None:
     st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+    st.session_state.setdefault("selected_language", LANGUAGES[0])
 
     # Sidebar — API Key & Quick Guide
     with st.sidebar:
@@ -716,31 +1172,77 @@ def main() -> None:
         st.markdown("---")
         st.caption(f"Powered by `{MODEL_NAME}` via `google-genai`.")
 
-    # Hero Header
+    # Hero Header with Left-to-Right Sparkle Reveal
     st.markdown(
         '<div class="hero-wrap">'
-        '<span class="hero-eyebrow">Curated Cinema Picks</span>'
+        '<span class="hero-eyebrow">Curated Cinema Picks</span><br/>'
+        '<div class="hero-title-stage">'
         '<h1 class="hero-title">Chitralahari</h1>'
+        '<span class="sparkle-runner" aria-hidden="true">✦</span>'
+        '<span class="sparkle-dot s1" aria-hidden="true">✦</span>'
+        '<span class="sparkle-dot s2" aria-hidden="true">✧</span>'
+        '<span class="sparkle-dot s3" aria-hidden="true">✦</span>'
+        '</div>'
         '<p class="hero-tagline">Your vibe, our cinema wave.</p>'
         '</div>',
         unsafe_allow_html=True,
     )
 
+    # Clickable Language Cards
+    selected_language = st.session_state["selected_language"]
+    st.markdown(
+        '<div class="section-label-row">'
+        '<span class="section-label">Choose a Language</span>'
+        f'<span class="section-current">Selected: {html.escape(selected_language)}</span>'
+        '</div>',
+        unsafe_allow_html=True,
+    )
+
+    cols = st.columns(len(LANGUAGES), gap="small")
+    for col, lang in zip(cols, LANGUAGES):
+        is_selected = selected_language == lang
+        with col:
+            with st.container(key=f"lang_tile_{lang}"):
+                st.markdown(
+                    render_language_card_html(lang, is_selected),
+                    unsafe_allow_html=True,
+                )
+                st.button(
+                    lang,
+                    key=f"lang_btn_{lang}",
+                    type="primary" if is_selected else "secondary",
+                    on_click=select_language,
+                    args=(lang,),
+                    use_container_width=True,
+                )
+
+    # Subtle optional "Any" toggle underneath the 6 language cards
+    _, any_col, _ = st.columns([3.5, 2.2, 3.5])
+    with any_col:
+        st.button(
+            "✦ Any language",
+            key="lang_any_btn",
+            type="primary" if selected_language == "Any" else "secondary",
+            on_click=select_language,
+            args=("Any",),
+            use_container_width=True,
+        )
+
     # Preference Form
     with st.form("recommendation_form"):
-        col1, col2 = st.columns(2)
+        col1, col2, col3 = st.columns(3)
         with col1:
-            language = st.selectbox("Language", LANGUAGES, index=0)
-            duration = st.selectbox("Duration", DURATIONS, index=1)
-        with col2:
             mood = st.selectbox("Mood / Genre", MOODS, index=0)
+        with col2:
+            duration = st.selectbox("Duration", DURATIONS, index=1)
+        with col3:
             watching_with = st.selectbox("Watching With", WATCHING_WITH, index=0)
 
         already_watched_input = st.text_area(
             "Already watched movies (optional)",
             placeholder="e.g., Ee Nagaraniki Emaindi, Kumbalangi Nights, Inception",
             help="Separate movie titles with commas or new lines. We will strictly exclude them.",
-            height=82,
+            height=80,
         )
 
         submitted = st.form_submit_button(
@@ -762,7 +1264,7 @@ def main() -> None:
                 try:
                     movies = fetch_recommendations(
                         api_key=api_key,
-                        language=language,
+                        language=selected_language,
                         mood=mood,
                         duration=duration,
                         watching_with=watching_with,
@@ -773,7 +1275,7 @@ def main() -> None:
                 else:
                     st.session_state["last_movies"] = movies
                     st.session_state["last_meta"] = (
-                        f"{language} · {mood} · {duration} · {watching_with}"
+                        f"{selected_language} · {mood} · {duration} · {watching_with}"
                     )
                     st.session_state["last_excluded"] = watched_list
 
@@ -800,7 +1302,7 @@ def main() -> None:
     else:
         st.markdown(
             '<div class="empty-state">'
-            '<p>Pick your language, mood, runtime, and company above.</p>'
+            '<p>Pick a language card, then choose your mood, runtime, and company.</p>'
             '<p>Chitralahari will handpick <strong>3 spoiler-free movies</strong> just for tonight.</p>'
             '</div>',
             unsafe_allow_html=True,

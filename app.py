@@ -58,9 +58,7 @@ RESCUE_ROUND_THRESHOLD = 10
 
 REACTIONS = [
     ("Caught", "Caught"),
-    ("Missed", "Missed"),
-    ("Not for me", "Not for me"),
-    ("Suboptimal", "Suboptimal"),
+    ("Skip", "Skip"),
 ]
 
 AUDIO_PREF_OPTIONS = [
@@ -1348,7 +1346,7 @@ div[class*="st-key-start_fresh_action"] div[data-testid="stButton"] > button {
         inset 0 1px 0 rgba(255, 245, 220, 0.14);
 }
 
-/* Liquid Glass floating pill dock for the 4 reaction buttons */
+/* Liquid Glass floating pill dock for the 3 clean card actions (Caught / Skip / Lock) */
 div[class*="st-key-liquid_rx_dock_"] {
     display: inline-block;
     background: linear-gradient(
@@ -1366,7 +1364,7 @@ div[class*="st-key-liquid_rx_dock_"] {
         0 10px 26px rgba(0, 0, 0, 0.36),
         inset 0 1px 0 rgba(255, 255, 255, 0.14),
         inset 0 -6px 14px rgba(226, 179, 108, 0.03) !important;
-    max-width: 660px;
+    max-width: 390px;
 }
 
 div[class*="st-key-liquid_rx_dock_"] div[data-testid="stVerticalBlock"],
@@ -2155,13 +2153,77 @@ div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
     }
 }
 
-@media (max-width: 780px) {
+@media (max-width: 768px) {
+    /* Crisp, lightweight Dark Cinema surface on mobile — eliminate scroll lag */
     .hero-title {
-        font-size: 3rem;
+        font-size: 2.9rem;
+        clip-path: none !important;
+        animation: none !important;
+        background-position: 0% 0 !important;
+    }
+    .logo-img,
+    .sparkle-runner,
+    .sparkle-dot,
+    .ch-gold-dust-canvas,
+    .ch-sparkle-layer,
+    .welcome-toast,
+    div[class*="st-key-lang_pill_"],
+    div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button,
+    div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button::before,
+    div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button::after {
+        animation: none !important;
+        transition: none !important;
+    }
+    .sparkle-runner,
+    .sparkle-dot,
+    .ch-gold-dust-canvas,
+    .ch-sparkle-layer {
+        display: none !important;
+    }
+    /* Remove GPU-heavy backdrop-filter blurs & multi-layer box-shadows on phones */
+    .movie-card,
+    .wishlist-item,
+    .enjoy-card,
+    .locked-hero,
+    .rescue-card,
+    .welcome-toast,
+    div[class*="st-key-bento_prefs"],
+    div[class*="st-key-glass_auth_card"],
+    div[class*="st-key-liquid_rx_dock_"],
+    div[class*="st-key-lang_pill_"] div[data-testid="stButton"] > button,
+    div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button,
+    div[class*="st-key-top_nav_"] div[data-testid="stButton"] > button {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32) !important;
+    }
+    .movie-card,
+    .wishlist-item,
+    .enjoy-card,
+    .rescue-card,
+    div[class*="st-key-bento_prefs"],
+    div[class*="st-key-glass_auth_card"] {
+        background-color: #1F1E1C !important;
+        border-color: rgba(226, 179, 108, 0.28) !important;
+    }
+    div[class*="st-key-liquid_rx_dock_"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        background: #201E1B !important;
+        padding: 0.26rem 0.3rem !important;
+        box-shadow: none !important;
+    }
+    div[class*="st-key-react_"] div[data-testid="stButton"] > button,
+    div[class*="st-key-wl_lock_card_"] div[data-testid="stButton"] > button {
+        font-size: 0.78rem !important;
+        padding: 0.34rem 0.4rem !important;
+        min-height: 2.15rem !important;
+        transition: none !important;
     }
     div[class*="st-key-lang_pill_"] div[data-testid="stButton"] > button {
-        font-size: 0.76rem !important;
-        padding: 0.42rem 0.35rem !important;
+        font-size: 0.78rem !important;
+        padding: 0.46rem 0.38rem !important;
+        background: #22201D !important;
     }
 }
 </style>
@@ -2179,7 +2241,7 @@ SPARKLE_TRAIL_HTML = """
     const parentDoc = parentWin && parentWin.document;
     if (!parentDoc) return;
 
-    const FX_VERSION = 2;
+    const FX_VERSION = 3;
     if (parentWin.__chFxVersion === FX_VERSION) return;
 
     // Clean up any previous animation loops / event listeners before initializing
@@ -2189,9 +2251,22 @@ SPARKLE_TRAIL_HTML = """
     parentWin.__chFxVersion = FX_VERSION;
     parentWin.__chitralahariFxLoaded = true;
 
+    const isMobile =
+        parentWin.innerWidth <= 768 ||
+        (parentWin.matchMedia && parentWin.matchMedia("(pointer: coarse)").matches);
     const prefersReduced =
         parentWin.matchMedia &&
         parentWin.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // Skip heavy ambient canvas and pointer sparkle listeners entirely on mobile
+    if (isMobile) {
+        const oldCanvas = parentDoc.querySelector(".ch-gold-dust-canvas");
+        if (oldCanvas && oldCanvas.parentNode) oldCanvas.parentNode.removeChild(oldCanvas);
+        const oldLayer = parentDoc.querySelector(".ch-sparkle-layer");
+        if (oldLayer && oldLayer.parentNode) oldLayer.parentNode.removeChild(oldLayer);
+        parentWin.__chCleanup = function () {};
+        return;
+    }
 
     let style = parentDoc.getElementById("chitralahari-sparkle-style");
     if (!style) {
@@ -2620,34 +2695,49 @@ def _format_runtime_minutes(minutes: int) -> str:
     return f"{m}m ({minutes} min)"
 
 
-@st.cache_data(ttl=86400, show_spinner=False)
+@st.cache_data(ttl=3600, show_spinner=False)
+def _tmdb_search_movies(query: str, year: int, tmdb_api_key: str) -> list[dict]:
+    """Cached TMDB /search/movie lookup (1 hour TTL)."""
+    if not tmdb_api_key or not query.strip():
+        return []
+    params: dict = {
+        "api_key": tmdb_api_key,
+        "query": query.strip(),
+        "include_adult": "false",
+    }
+    if year:
+        params["year"] = int(year)
+    resp = requests.get(f"{TMDB_BASE_URL}/search/movie", params=params, timeout=6)
+    resp.raise_for_status()
+    return resp.json().get("results") or []
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _tmdb_get_movie_details(movie_id: int, tmdb_api_key: str) -> dict:
+    """Cached TMDB /movie/{id} details + videos + watch/providers lookup (1 hour TTL)."""
+    resp = requests.get(
+        f"{TMDB_BASE_URL}/movie/{int(movie_id)}",
+        params={
+            "api_key": tmdb_api_key,
+            "append_to_response": "videos,watch/providers",
+        },
+        timeout=6,
+    )
+    resp.raise_for_status()
+    return resp.json() or {}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
     """Verify official runtime, year, rating, genres, trailer, and IN OTT via TMDB v3."""
     if not tmdb_api_key or not title.strip():
         return None
     try:
-        search_params: dict = {
-            "api_key": tmdb_api_key,
-            "query": title.strip(),
-            "include_adult": "false",
-        }
-        if year:
-            search_params["year"] = int(year)
-
-        s_resp = requests.get(
-            f"{TMDB_BASE_URL}/search/movie", params=search_params, timeout=6
-        )
-        s_resp.raise_for_status()
-        results = s_resp.json().get("results") or []
+        results = _tmdb_search_movies(title.strip(), int(year or 0), tmdb_api_key)
 
         # Retry without year constraint if theatrical/OTT year differed by 1
         if not results and year:
-            search_params.pop("year", None)
-            s_resp = requests.get(
-                f"{TMDB_BASE_URL}/search/movie", params=search_params, timeout=6
-            )
-            s_resp.raise_for_status()
-            results = s_resp.json().get("results") or []
+            results = _tmdb_search_movies(title.strip(), 0, tmdb_api_key)
 
         if not results:
             return None
@@ -2670,16 +2760,7 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
         if not movie_id:
             return None
 
-        d_resp = requests.get(
-            f"{TMDB_BASE_URL}/movie/{movie_id}",
-            params={
-                "api_key": tmdb_api_key,
-                "append_to_response": "videos,watch/providers",
-            },
-            timeout=6,
-        )
-        d_resp.raise_for_status()
-        details = d_resp.json()
+        details = _tmdb_get_movie_details(int(movie_id), tmdb_api_key)
 
         rdate = str(details.get("release_date") or "")
         verified_year = int(rdate[:4]) if len(rdate) >= 4 and rdate[:4].isdigit() else int(year or 0)
@@ -2831,19 +2912,54 @@ def _passes_tmdb_filter(
     return True, "ok", False
 
 
+def _normalize_title_key(title: str) -> str:
+    """Normalize a movie title (stripping optional trailing '(YYYY)') for strict matching."""
+    cleaned = str(title or "").strip()
+    cleaned = re.sub(r"\s*\(\d{4}\)\s*$", "", cleaned)
+    cleaned = re.sub(r"[^a-zA-Z0-9]+", " ", cleaned)
+    return re.sub(r"\s+", " ", cleaned).strip().lower()
+
+
+def _format_movie_entry(title: str, year: object = "") -> str:
+    """Format a movie entry like 'Title (2022)' when a 4-digit release year is available."""
+    clean_title = str(title or "").strip()
+    year_str = str(year or "").strip()
+    if len(year_str) >= 4 and year_str[:4].isdigit() and int(year_str[:4]) > 0:
+        return f"{clean_title} ({year_str[:4]})"
+    return clean_title
+
+
+def _merge_movie_entries(base_list: list[str], extra_list: list[str]) -> list[str]:
+    """Merge two movie label lists while deduplicating by normalized title."""
+    merged: list[str] = []
+    seen: set[str] = set()
+    for raw in list(base_list) + list(extra_list):
+        entry = str(raw or "").strip()
+        key = _normalize_title_key(entry)
+        if key and key not in seen:
+            seen.add(key)
+            merged.append(entry)
+    return merged
+
+
 def apply_tmdb_verification(
     movie_dicts: list[dict],
     mood: str,
     duration: str,
     release_timeline: str = "Any Era",
     custom_note: str = "",
+    excluded_titles: set[str] | None = None,
 ) -> tuple[list[dict], int]:
     """Enrich recommendations with TMDB v3 data and enforce hard/soft filters.
 
-    Hard-discards short films (< 60 min) and movies outside the selected
-    Release Timeline even when TMDB_API_KEY is missing or a lookup fails.
+    Hard-discards short films (< 60 min), movies outside the selected
+    Release Timeline, strict genre mismatches, and any title matching the
+    user's saved caught_movies / skipped_movies lists.
     """
     tmdb_key = _get_tmdb_api_key()
+    excluded_norm = {
+        _normalize_title_key(t) for t in (excluded_titles or set()) if _normalize_title_key(t)
+    }
     verified_passing: list[dict] = []
     verified_soft_fallback: list[dict] = []
     unverified_fallback: list[dict] = []
@@ -2851,6 +2967,12 @@ def apply_tmdb_verification(
 
     for item in movie_dicts:
         enriched = dict(item)
+        item_title_key = _normalize_title_key(str(enriched.get("title", "")))
+        if item_title_key and item_title_key in excluded_norm:
+            print(
+                f"[Chitralahari] HARD-DISCARDED (caught/skipped): '{enriched.get('title')}'"
+            )
+            continue
         raw_year = int(item.get("year") or 0) if str(item.get("year") or "").isdigit() else 0
         tmdb = (
             tmdb_verify_movie(str(item.get("title", "")), raw_year, tmdb_key)
@@ -3234,10 +3356,13 @@ def restore_session_if_available() -> None:
     if found:
         norm_user, display_name = found
         db_fb, db_wl = load_user_state(norm_user)
+        db_caught, db_skipped = fetch_user_taste_lists(norm_user)
         st.session_state["current_user"] = norm_user
         st.session_state["display_name"] = display_name
         st.session_state["session_token"] = token
         st.session_state["feedback"] = db_fb
+        st.session_state["caught_movies"] = db_caught
+        st.session_state["skipped_movies"] = db_skipped
         st.session_state["wishlist"] = db_wl
     else:
         try:
@@ -3300,6 +3425,8 @@ def create_user(username: str, password: str) -> tuple[bool, str, str]:
                     "display_name": display,
                     "password_hash": pw_hash,
                     "created_at": now,
+                    "caught_movies": [],
+                    "skipped_movies": [],
                 }
             )
             return True, display, norm
@@ -3351,6 +3478,95 @@ def authenticate_user(username: str, password: str) -> tuple[bool, str, str]:
     return True, row["display_name"], norm
 
 
+def _normalize_reaction(raw_reaction: str) -> str:
+    """Normalize legacy feedback labels ('Not for me', 'Suboptimal') into 'Skip'."""
+    rx = str(raw_reaction or "").strip()
+    if rx in ("Not for me", "Suboptimal"):
+        return "Skip"
+    return rx
+
+
+def fetch_user_taste_lists(username: str) -> tuple[list[str], list[str]]:
+    """Fetch saved caught_movies and skipped_movies lists from Firebase (or SQLite fallback)."""
+    if not username:
+        return [], []
+    caught: list[str] = []
+    skipped: list[str] = []
+    db = _get_firestore_db()
+    if db is not None:
+        try:
+            snap = db.collection("users").document(username).get()
+            if snap.exists:
+                data = snap.to_dict() or {}
+                raw_caught = data.get("caught_movies") or []
+                raw_skipped = data.get("skipped_movies") or []
+                if isinstance(raw_caught, list):
+                    caught.extend(str(x).strip() for x in raw_caught if str(x).strip())
+                if isinstance(raw_skipped, list):
+                    skipped.extend(str(x).strip() for x in raw_skipped if str(x).strip())
+            # Also merge any legacy user_feedback docs so older accounts stay consistent
+            fb_caught: list[str] = []
+            fb_skipped: list[str] = []
+            for fb_snap in _query_user_docs(db.collection("user_feedback"), username):
+                d = fb_snap.to_dict() or {}
+                title = str(d.get("movie_title") or "").strip()
+                rx = _normalize_reaction(str(d.get("reaction") or ""))
+                if not title:
+                    continue
+                label = _format_movie_entry(title, d.get("year") or "")
+                if rx == "Caught":
+                    fb_caught.append(label)
+                elif rx == "Skip":
+                    fb_skipped.append(label)
+            caught = _merge_movie_entries(caught, fb_caught)
+            skipped = _merge_movie_entries(skipped, fb_skipped)
+            return caught, skipped
+        except Exception as exc:
+            print(f"[Chitralahari] Could not fetch taste lists from Firestore: {exc}")
+            return [], []
+
+    with _get_conn() as conn:
+        rows = conn.execute(
+            "SELECT movie_title, reaction FROM user_feedback "
+            "WHERE username = ? ORDER BY timestamp ASC",
+            (username,),
+        ).fetchall()
+        for row in rows:
+            rx = _normalize_reaction(row["reaction"])
+            title = str(row["movie_title"] or "").strip()
+            if rx == "Caught":
+                caught.append(title)
+            elif rx == "Skip":
+                skipped.append(title)
+    return _merge_movie_entries([], caught), _merge_movie_entries([], skipped)
+
+
+def _sync_firestore_user_taste_lists(
+    db, username: str, title: str, year: object, reaction: str
+) -> None:
+    """Update caught_movies and skipped_movies arrays on users/{username} in Firestore."""
+    user_ref = db.collection("users").document(username)
+    snap = user_ref.get()
+    data = snap.to_dict() or {} if snap.exists else {}
+    caught = [str(x).strip() for x in (data.get("caught_movies") or []) if str(x).strip()]
+    skipped = [str(x).strip() for x in (data.get("skipped_movies") or []) if str(x).strip()]
+    target_key = _normalize_title_key(title)
+    entry = _format_movie_entry(title, year)
+
+    caught = [x for x in caught if _normalize_title_key(x) != target_key]
+    skipped = [x for x in skipped if _normalize_title_key(x) != target_key]
+
+    if reaction == "Caught":
+        caught.append(entry)
+    elif reaction == "Skip":
+        skipped.append(entry)
+
+    user_ref.set(
+        {"caught_movies": caught, "skipped_movies": skipped},
+        merge=True,
+    )
+
+
 def load_user_state(username: str) -> tuple[dict[str, str], dict[str, dict]]:
     """Load saved feedback reactions and wishlist items from Firestore or SQLite."""
     feedback: dict[str, str] = {}
@@ -3365,7 +3581,7 @@ def load_user_state(username: str) -> tuple[dict[str, str], dict[str, dict]]:
                     fb_items.append(d)
             fb_items.sort(key=lambda x: str(x.get("timestamp", "")))
             for d in fb_items:
-                feedback[str(d["movie_title"])] = str(d["reaction"])
+                feedback[str(d["movie_title"])] = _normalize_reaction(str(d["reaction"]))
 
             wl_items = []
             for snap in _query_user_docs(db.collection("user_wishlist"), username):
@@ -3399,7 +3615,7 @@ def load_user_state(username: str) -> tuple[dict[str, str], dict[str, dict]]:
             (username,),
         ).fetchall()
         for row in fb_rows:
-            feedback[row["movie_title"]] = row["reaction"]
+            feedback[row["movie_title"]] = _normalize_reaction(row["reaction"])
 
         wl_rows = conn.execute(
             "SELECT movie_title, year, runtime, language, streaming_platform, "
@@ -3423,10 +3639,12 @@ def load_user_state(username: str) -> tuple[dict[str, str], dict[str, dict]]:
 
 
 def save_user_reaction(username: str, movie_data: dict, reaction: str) -> None:
-    """Persist a user reaction and sync the wishlist in Firestore or SQLite."""
+    """Persist a user reaction and sync taste lists + wishlist in Firestore or SQLite."""
     title = str(movie_data.get("title", "")).strip()
     if not username or not title:
         return
+    reaction = _normalize_reaction(reaction)
+    year_val = int(movie_data.get("year") or 0) if str(movie_data.get("year") or "").isdigit() else 0
     now = _utc_now()
     db = _get_firestore_db()
     if db is not None:
@@ -3436,19 +3654,22 @@ def save_user_reaction(username: str, movie_data: dict, reaction: str) -> None:
                 {
                     "username": username,
                     "movie_title": title,
+                    "year": year_val,
                     "language": str(movie_data.get("language", "")),
                     "streaming_platform": str(movie_data.get("streaming_platform", "")),
                     "reaction": reaction,
                     "timestamp": now,
                 }
             )
+            if reaction in ("Caught", "Skip"):
+                _sync_firestore_user_taste_lists(db, username, title, year_val, reaction)
             wl_ref = db.collection("user_wishlist").document(doc_id)
             if reaction == "Missed":
                 wl_ref.set(
                     {
                         "username": username,
                         "movie_title": title,
-                        "year": int(movie_data.get("year") or 0),
+                        "year": year_val,
                         "runtime": str(movie_data.get("runtime", "")),
                         "language": str(movie_data.get("language", "")),
                         "streaming_platform": str(movie_data.get("streaming_platform", "")),
@@ -3461,8 +3682,8 @@ def save_user_reaction(username: str, movie_data: dict, reaction: str) -> None:
                 )
             else:
                 wl_ref.delete()
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"[Chitralahari] Could not save reaction in Firestore: {exc}")
         return
 
     with _get_conn() as conn:
@@ -3551,6 +3772,8 @@ def init_session_state() -> None:
     st.session_state.setdefault("session_token", "")
     st.session_state.setdefault("show_auth_panel", False)
     st.session_state.setdefault("feedback", {})
+    st.session_state.setdefault("caught_movies", [])
+    st.session_state.setdefault("skipped_movies", [])
     st.session_state.setdefault("wishlist", {})
     st.session_state.setdefault("more_count", 0)
     st.session_state.setdefault("shown_titles", [])
@@ -3601,6 +3824,8 @@ def sign_out_user() -> None:
     st.session_state["current_user"] = None
     st.session_state["display_name"] = "Guest"
     st.session_state["feedback"] = {}
+    st.session_state["caught_movies"] = []
+    st.session_state["skipped_movies"] = []
     st.session_state["wishlist"] = {}
     st.session_state["show_auth_panel"] = False
     st.session_state["active_view"] = "discover"
@@ -3626,10 +3851,15 @@ def reset_session() -> None:
     current_user = st.session_state.get("current_user")
     if current_user:
         db_fb, db_wl = load_user_state(current_user)
+        db_caught, db_skipped = fetch_user_taste_lists(current_user)
         st.session_state["feedback"] = db_fb
+        st.session_state["caught_movies"] = db_caught
+        st.session_state["skipped_movies"] = db_skipped
         st.session_state["wishlist"] = db_wl
     else:
         st.session_state["feedback"] = {}
+        st.session_state["caught_movies"] = []
+        st.session_state["skipped_movies"] = []
         st.session_state["wishlist"] = {}
     st.session_state["custom_note"] = ""
     st.session_state["audio_pref"] = ""
@@ -3694,19 +3924,44 @@ def start_fresh() -> None:
 
 
 def set_movie_reaction(movie_data: dict, reaction: str) -> None:
-    """Record a reaction in session state (and SQLite/Firestore if signed in) & sync Wishlist."""
-    title = movie_data["title"]
+    """Record a reaction in session state (and SQLite/Firestore if signed in) & sync lists."""
+    title = str(movie_data.get("title", "")).strip()
+    if not title:
+        return
+    reaction = _normalize_reaction(reaction)
+    entry = _format_movie_entry(title, movie_data.get("year") or "")
+    title_key = _normalize_title_key(title)
+
     feedback = st.session_state.setdefault("feedback", {})
     wishlist = st.session_state.setdefault("wishlist", {})
+    caught_list = [
+        x for x in st.session_state.get("caught_movies", [])
+        if _normalize_title_key(x) != title_key
+    ]
+    skipped_list = [
+        x for x in st.session_state.get("skipped_movies", [])
+        if _normalize_title_key(x) != title_key
+    ]
 
     feedback[title] = reaction
-    if reaction == "Missed":
+    if reaction == "Caught":
+        caught_list.append(entry)
+        wishlist.pop(title, None)
+    elif reaction == "Skip":
+        skipped_list.append(entry)
+        wishlist.pop(title, None)
+    elif reaction == "Missed":
         wishlist[title] = dict(movie_data)
     else:
         wishlist.pop(title, None)
+
+    if reaction != "Missed":
         locked_titles = st.session_state.get("locked_titles", [])
         if title in locked_titles:
             locked_titles.remove(title)
+
+    st.session_state["caught_movies"] = caught_list
+    st.session_state["skipped_movies"] = skipped_list
 
     current_user = st.session_state.get("current_user")
     if current_user:
@@ -3849,6 +4104,8 @@ def build_prompts(
     watch_mode: str = "Only New",
     discovery_vibe: str = "Any Vibe",
     release_timeline: str = "Any Era",
+    caught_movies: list[str] | None = None,
+    skipped_movies: list[str] | None = None,
 ) -> tuple[str, str]:
     """Build fact-verified, genre-gated, round-aware prompts for Gemini."""
     system_instruction = (
@@ -3884,34 +4141,44 @@ def build_prompts(
     feedback = feedback or {}
     is_rewatch_mode = watch_mode == "Open to Rewatch"
 
-    # Build strict exclusion list based on Watch Mode
+    # Merge explicit Firebase caught/skipped lists with in-session feedback map
+    fb_caught = [t for t, rx in feedback.items() if _normalize_reaction(rx) == "Caught"]
+    fb_skipped = [t for t, rx in feedback.items() if _normalize_reaction(rx) == "Skip"]
+    all_caught = _merge_movie_entries(list(caught_movies or []), fb_caught)
+    all_skipped = _merge_movie_entries(list(skipped_movies or []), fb_skipped)
+    combined_caught_skipped = _merge_movie_entries(all_caught, all_skipped)
+
+    # Build strict exclusion list combining caught, skipped, watched, shown, and wishlist
     exclusions: list[str] = []
     seen_ex: set[str] = set()
 
     def _add_exclusion(title: str) -> None:
-        norm = title.strip().lower()
+        norm = _normalize_title_key(title)
         if norm and norm not in seen_ex:
             seen_ex.add(norm)
             exclusions.append(title.strip())
 
-    if is_rewatch_mode:
-        # Open to Rewatch: IGNORE saved Caught history completely;
-        # keep only Not for me, Suboptimal, and already-shown titles in this session excluded.
-        for item in shown_titles or []:
-            _add_exclusion(item)
-        for title, reaction in feedback.items():
-            if reaction in ("Not for me", "Suboptimal"):
-                _add_exclusion(title)
-    else:
-        # Only New: strictly exclude watched, shown, Caught, Not for me, Suboptimal, and Missed.
-        for item in list(watched_movies) + list(shown_titles or []):
-            _add_exclusion(item)
+    for item in combined_caught_skipped + list(watched_movies) + list(shown_titles or []):
+        _add_exclusion(item)
+    if not is_rewatch_mode:
         for title in feedback.keys():
             _add_exclusion(title)
+
+    if combined_caught_skipped:
+        cs_list_str = ", ".join(combined_caught_skipped)
+        strict_feedback_rule = (
+            "NEVER recommend any movie from this list (the user has already watched "
+            f"or skipped them): [{cs_list_str}]. Use the caught movies as a subtle "
+            "reference for the user's taste when picking fresh suggestions."
+        )
+    else:
+        strict_feedback_rule = ""
 
     if exclusions:
         ex_block = "\n".join(f"- {movie}" for movie in exclusions)
         exclusion_rule = (
+            f"{strict_feedback_rule}\n\n" if strict_feedback_rule else ""
+        ) + (
             "STRICT EXCLUSION — Never recommend ANY of these excluded titles "
             "(including alternate spellings, remakes, or translations):\n"
             f"{ex_block}"
@@ -3921,43 +4188,34 @@ def build_prompts(
 
     if is_rewatch_mode:
         watch_mode_guidance = (
-            "Open to Rewatch — IGNORE the user's previously Caught/watched list. "
-            "Recommend the absolute best films for this mood and vibe even if they "
-            "are beloved rewatch favorites the user has already seen."
+            "Open to Rewatch — Still strictly exclude every movie in the user's "
+            "caught_movies and skipped_movies feedback lists above."
+            if combined_caught_skipped
+            else "Open to Rewatch — Recommend the absolute best films for this mood and vibe."
         )
     else:
         watch_mode_guidance = (
             "Only New — Every single recommendation MUST be brand new to the user. "
-            "Strictly exclude all Caught and previously watched movies."
+            "Strictly exclude all Caught, Skipped, and previously watched movies."
         )
 
     feedback_lines: list[str] = []
-    if feedback:
-        grouped: dict[str, list[str]] = {}
-        for title, reaction in feedback.items():
-            grouped.setdefault(reaction, []).append(title)
-        for reaction, titles in grouped.items():
-            joined = ", ".join(titles)
-            if reaction == "Missed":
-                feedback_lines.append(
-                    f"- Saved to Wishlist / Missed (STRONG POSITIVE SIGNAL — pick "
-                    f"films with similar craft, wit, and emotional resonance): {joined}"
-                )
-            elif reaction == "Caught" and not is_rewatch_mode:
-                feedback_lines.append(
-                    f"- Already Caught (EXCLUDED — signals familiarity with these "
-                    f"films; go fresher while matching their quality bar): {joined}"
-                )
-            elif reaction == "Not for me":
-                feedback_lines.append(
-                    f"- Not for me (HARD AVOID — strictly steer away from this tone, "
-                    f"trope, humor style, and premise): {joined}"
-                )
-            elif reaction == "Suboptimal":
-                feedback_lines.append(
-                    f"- Suboptimal (QUALITY UPGRADE — avoid similar pacing or weak "
-                    f"humor/writing; pick noticeably sharper screenplays): {joined}"
-                )
+    if all_caught:
+        feedback_lines.append(
+            f"- Caught (EXCLUDED — already watched; use subtly as taste reference): "
+            f"{', '.join(all_caught)}"
+        )
+    if all_skipped:
+        feedback_lines.append(
+            f"- Skipped (HARD EXCLUDE — user is not interested; steer away from "
+            f"similar weak tone/pacing): {', '.join(all_skipped)}"
+        )
+    wishlist_titles = [t for t, rx in feedback.items() if _normalize_reaction(rx) == "Missed"]
+    if wishlist_titles:
+        feedback_lines.append(
+            f"- Locked / Watchlist (POSITIVE SIGNAL — pick films with similar craft "
+            f"and resonance): {', '.join(wishlist_titles)}"
+        )
 
     if feedback_lines:
         feedback_section = (
@@ -3978,7 +4236,7 @@ def build_prompts(
     elif more_count in (1, 2):
         round_guidance = (
             f"ROUND {more_count} (Informed Shift): Shift deeper based on the user's "
-            "Caught / Missed / Not for me / Suboptimal reactions. Blend acclaimed "
+            "Caught / Skip / Lock reactions. Blend acclaimed "
             "hits with smart, tightly written mid-tier discoveries."
         )
     elif more_count in (3, 4, 5):
@@ -4237,6 +4495,8 @@ def fetch_recommendations(
     watch_mode: str = "Only New",
     discovery_vibe: str = "Any Vibe",
     release_timeline: str = "Any Era",
+    caught_movies: list[str] | None = None,
+    skipped_movies: list[str] | None = None,
     metadata: dict | None = None,
 ) -> list[MovieRecommendation]:
     """Call Gemini with optional Google Search grounding, retry, and Flash fallback."""
@@ -4255,6 +4515,8 @@ def fetch_recommendations(
         watch_mode=watch_mode,
         discovery_vibe=discovery_vibe,
         release_timeline=release_timeline,
+        caught_movies=caught_movies,
+        skipped_movies=skipped_movies,
     )
 
     # Keep temperature conservative to prevent hallucinated runtimes/genres/OTT
@@ -4571,7 +4833,7 @@ def render_profile_bar_and_auth() -> None:
                     '<div class="auth-banner">'
                     '<h3 class="auth-title">✦ Save Your Cinema Taste</h3>'
                     '<p class="auth-sub">'
-                    'Keep your Caught, Missed Wishlist, and taste memory synced across sessions.'
+                    'Keep your Caught, Skipped, and Locked Watchlist synced across sessions.'
                     f'<br/><span style="opacity:0.72;font-size:0.74rem;">{backend_label}</span>'
                     '</p>'
                     '</div>',
@@ -4615,11 +4877,14 @@ def render_profile_bar_and_auth() -> None:
                         ok, result, norm_user = authenticate_user(si_user, si_pass)
                         if ok:
                             db_fb, db_wl = load_user_state(norm_user)
+                            db_caught, db_skipped = fetch_user_taste_lists(norm_user)
                             new_token = create_persistent_session(norm_user, result)
                             st.session_state["current_user"] = norm_user
                             st.session_state["display_name"] = result
                             st.session_state["session_token"] = new_token
                             st.session_state["feedback"] = db_fb
+                            st.session_state["caught_movies"] = db_caught
+                            st.session_state["skipped_movies"] = db_skipped
                             st.session_state["wishlist"] = db_wl
                             st.session_state["show_auth_panel"] = False
                             try:
@@ -4665,12 +4930,21 @@ def render_profile_bar_and_auth() -> None:
                                 st.query_params["session"] = new_token
                             except Exception:
                                 pass
+                            # Preserve release year when syncing guest Caught/Skip lists
+                            guest_year_map: dict[str, str] = {}
+                            for raw_entry in list(
+                                st.session_state.get("caught_movies", [])
+                            ) + list(st.session_state.get("skipped_movies", [])):
+                                ym = re.search(r"\((\d{4})\)\s*$", str(raw_entry))
+                                if ym:
+                                    guest_year_map[_normalize_title_key(raw_entry)] = ym.group(1)
                             for title, item in st.session_state.get("wishlist", {}).items():
                                 save_user_reaction(norm_user, item, "Missed")
                             for title, rx in st.session_state.get("feedback", {}).items():
                                 if rx != "Missed":
+                                    yr = guest_year_map.get(_normalize_title_key(title), "")
                                     save_user_reaction(
-                                        norm_user, {"title": title}, rx
+                                        norm_user, {"title": title, "year": yr}, rx
                                     )
                             st.session_state["show_auth_panel"] = False
                             st.session_state["auth_welcome"] = (
@@ -4724,6 +4998,18 @@ def run_recommendation_fetch(
 
     shown_titles = list(st.session_state.get("shown_titles", []))
     feedback = dict(st.session_state.get("feedback", {}))
+    caught_movies = list(st.session_state.get("caught_movies", []))
+    skipped_movies = list(st.session_state.get("skipped_movies", []))
+
+    # Fetch the freshest saved caught_movies & skipped_movies directly from Firebase
+    current_user = st.session_state.get("current_user")
+    if current_user:
+        db_caught, db_skipped = fetch_user_taste_lists(current_user)
+        caught_movies = _merge_movie_entries(db_caught, caught_movies)
+        skipped_movies = _merge_movie_entries(db_skipped, skipped_movies)
+        st.session_state["caught_movies"] = caught_movies
+        st.session_state["skipped_movies"] = skipped_movies
+
     fetch_meta: dict = {}
 
     with st.spinner(spinner_text):
@@ -4743,12 +5029,19 @@ def run_recommendation_fetch(
                 watch_mode=watch_mode,
                 discovery_vibe=discovery_vibe,
                 release_timeline=release_timeline,
+                caught_movies=caught_movies,
+                skipped_movies=skipped_movies,
                 metadata=fetch_meta,
             )
         except Exception as exc:
             st.error(format_api_error(exc, api_key=api_key))
             return False
 
+    hard_excluded_titles = {
+        _normalize_title_key(t)
+        for t in (caught_movies + skipped_movies + list(watched_movies))
+        if _normalize_title_key(t)
+    }
     movie_dicts = [movie_to_dict(m) for m in movies]
     movie_dicts, tmdb_verified_count = apply_tmdb_verification(
         movie_dicts,
@@ -4756,6 +5049,7 @@ def run_recommendation_fetch(
         duration=duration,
         release_timeline=release_timeline,
         custom_note=custom_note,
+        excluded_titles=hard_excluded_titles,
     )
     meta_parts = [language, mood, duration, watching_with, watch_mode]
     if discovery_vibe != "Any Vibe":
@@ -4800,7 +5094,7 @@ def render_watchlist_page() -> None:
         st.markdown(
             '<div class="empty-state">'
             '<p>Your Watchlist is empty right now.</p>'
-            '<p>Mark any film <strong>Missed</strong> or <strong>Lock</strong> it to save it here automatically.</p>'
+            '<p>Click <strong>Lock</strong> on any recommendation to save it here automatically.</p>'
             '</div>',
             unsafe_allow_html=True,
         )
@@ -4868,6 +5162,52 @@ def render_watchlist_page() -> None:
                     args=(title,),
                     use_container_width=True,
                 )
+
+
+def _render_card_actions_dock_body(round_num: int, idx: int, movie: dict) -> None:
+    """Render 3 compact Dark Cinema actions: Caught, Skip, and Lock."""
+    title = movie["title"]
+    current_reaction = _normalize_reaction(
+        str(st.session_state.get("feedback", {}).get(title, ""))
+    )
+    with st.container(key=f"liquid_rx_dock_{round_num}_{idx}"):
+        r_cols = st.columns([1.0, 1.0, 1.08], gap="small")
+        for r_col, (reaction_key, reaction_label) in zip(r_cols[:2], REACTIONS):
+            is_active = current_reaction == reaction_key
+            btn_label = f"✦ {reaction_label}" if is_active else reaction_label
+            safe_slug = f"{round_num}_{idx}_{make_safe_key(reaction_key)}"
+            with r_col:
+                with st.container(key=f"react_{safe_slug}"):
+                    if st.button(
+                        btn_label,
+                        key=f"react_btn_{safe_slug}",
+                        type="primary" if is_active else "secondary",
+                        use_container_width=True,
+                    ):
+                        set_movie_reaction(movie, reaction_key)
+                        if hasattr(st, "fragment"):
+                            st.rerun(scope="fragment")
+                        else:
+                            st.rerun()
+        with r_cols[2]:
+            with st.container(key=f"wl_lock_card_{round_num}_{idx}"):
+                if st.button(
+                    "✦ Lock",
+                    key=f"lock_card_btn_{round_num}_{idx}",
+                    type="primary",
+                    use_container_width=True,
+                ):
+                    lock_movie_for_tonight(movie)
+                    if hasattr(st, "fragment"):
+                        st.rerun(scope="app")
+                    else:
+                        st.rerun()
+
+
+if hasattr(st, "fragment"):
+    render_card_actions_dock = st.fragment(_render_card_actions_dock_body)
+else:
+    render_card_actions_dock = _render_card_actions_dock_body
 
 
 def main() -> None:
@@ -5241,33 +5581,7 @@ def main() -> None:
                         unsafe_allow_html=True,
                     )
 
-                    current_reaction = feedback.get(movie["title"])
-                    with st.container(key=f"liquid_rx_dock_{round_num}_{idx}"):
-                        r_cols = st.columns([1.0, 1.0, 1.22, 1.22, 1.05], gap="small")
-                        for r_col, (reaction_key, reaction_label) in zip(r_cols[:4], REACTIONS):
-                            is_active = current_reaction == reaction_key
-                            btn_label = f"✦ {reaction_label}" if is_active else reaction_label
-                            safe_slug = f"{round_num}_{idx}_{make_safe_key(reaction_key)}"
-                            with r_col:
-                                with st.container(key=f"react_{safe_slug}"):
-                                    st.button(
-                                        btn_label,
-                                        key=f"react_btn_{safe_slug}",
-                                        type="primary" if is_active else "secondary",
-                                        on_click=set_movie_reaction,
-                                        args=(movie, reaction_key),
-                                        use_container_width=True,
-                                    )
-                        with r_cols[4]:
-                            with st.container(key=f"wl_lock_card_{round_num}_{idx}"):
-                                st.button(
-                                    "✦ Lock",
-                                    key=f"lock_card_btn_{round_num}_{idx}",
-                                    type="primary",
-                                    on_click=lock_movie_for_tonight,
-                                    args=(movie,),
-                                    use_container_width=True,
-                                )
+                    render_card_actions_dock(round_num, idx, movie)
 
                     st.markdown('<div class="card-spacer"></div>', unsafe_allow_html=True)
 

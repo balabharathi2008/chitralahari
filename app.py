@@ -92,14 +92,12 @@ WATCH_MODES = [
 
 DISCOVERY_VIBES = [
     "Any Vibe",
-    "Top-Rated & Balanced",
-    "Old Days",
+    "Top Rated",
     "Open to Hidden Gems",
 ]
 
 RELEASE_TIMELINES = [
     "Any Era",
-    "Old Days (Pre-1990)",
     "1990s (1990–1999)",
     "2000s (2000–2009)",
     "2010s (2010–2019)",
@@ -388,30 +386,19 @@ div[data-testid="stCustomComponentV1"] {
     width: 180px;
     max-width: 60vw;
     height: auto;
+    aspect-ratio: 1 / 1;
     display: block;
     mix-blend-mode: lighten;
     -webkit-mask-image: radial-gradient(ellipse 76% 76% at 50% 50%, #000 62%, transparent 100%);
     mask-image: radial-gradient(ellipse 76% 76% at 50% 50%, #000 62%, transparent 100%);
-    filter: drop-shadow(0 0 22px rgba(226, 179, 108, 0.28));
-    opacity: 0;
-    transform: translateY(-4px) scale(0.96);
-    animation: logoFadeIn 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    filter: none;
+    opacity: 1;
+    transform: none;
 }
 
 .brand-logo.compact {
     width: 158px;
     margin-bottom: 0.35rem;
-}
-
-@keyframes logoFadeIn {
-    0% {
-        opacity: 0;
-        transform: translateY(-4px) scale(0.96);
-    }
-    100% {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-    }
 }
 
 .hero-eyebrow {
@@ -2114,7 +2101,12 @@ div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
     background-color: var(--gold) !important;
 }
 
-/* Subtle Rewatch, Old Days & Hidden Gem Badges */
+/* Subtle Rewatch, Top Rated & Hidden Gem Badges */
+.badge-top-rated {
+    background-color: rgba(226, 179, 108, 0.22);
+    color: var(--gold-bright);
+    border: 1px solid rgba(226, 179, 108, 0.58);
+}
 .badge-rewatch {
     background-color: rgba(168, 189, 209, 0.12);
     color: #CBD9E8;
@@ -2226,6 +2218,71 @@ div[data-testid="stTabs"] div[data-baseweb="tab-highlight"] {
         background: #22201D !important;
     }
 }
+
+/* Final 60fps Dark Cinema performance layer (desktop + mobile) */
+html, body, .stApp, [data-testid="stAppViewContainer"] {
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
+    background-color: #0d0d0d !important;
+    background-image: radial-gradient(ellipse 90% 55% at 50% 0%, rgba(226, 179, 108, 0.08) 0%, #181818 52%, #0d0d0d 100%) !important;
+}
+
+.ch-gold-dust-canvas,
+.ch-sparkle-layer,
+.sparkle-runner,
+.sparkle-dot {
+    display: none !important;
+}
+
+/* Replace heavy continuous animations, blurs & layered shadows with crisp 1px gold cards */
+.movie-card,
+.wishlist-item,
+.enjoy-card,
+.locked-hero,
+.rescue-card,
+.welcome-toast,
+div[class*="st-key-bento_prefs"],
+div[class*="st-key-glass_auth_card"],
+div[class*="st-key-liquid_rx_dock_"],
+div[class*="st-key-lang_pill_"] div[data-testid="stButton"] > button,
+div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button,
+div[class*="st-key-top_nav_"] div[data-testid="stButton"] > button {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35) !important;
+}
+
+.movie-card,
+.wishlist-item,
+.enjoy-card,
+.locked-hero,
+.rescue-card,
+div[class*="st-key-bento_prefs"],
+div[class*="st-key-glass_auth_card"] {
+    background: linear-gradient(180deg, #1b1a18 0%, #141312 100%) !important;
+    border: 1px solid rgba(226, 179, 108, 0.28) !important;
+}
+
+div[class*="st-key-liquid_rx_dock_"] {
+    background: #1c1b19 !important;
+    border: 1px solid rgba(226, 179, 108, 0.26) !important;
+}
+
+div[class*="st-key-lang_pill_"],
+div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button,
+div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button::before,
+div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button::after,
+.welcome-toast {
+    animation: none !important;
+}
+
+div[class*="st-key-lang_pill_"] div[data-testid="stButton"] > button,
+div[class*="st-key-recommend_btn"] div[data-testid="stButton"] > button,
+div[class*="st-key-react_"] div[data-testid="stButton"] > button,
+div[class*="st-key-wl_lock_card_"] div[data-testid="stButton"] > button {
+    will-change: transform;
+    transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease !important;
+}
 </style>
 """
 
@@ -2241,32 +2298,24 @@ SPARKLE_TRAIL_HTML = """
     const parentDoc = parentWin && parentWin.document;
     if (!parentDoc) return;
 
-    const FX_VERSION = 3;
+    const FX_VERSION = 4;
     if (parentWin.__chFxVersion === FX_VERSION) return;
 
-    // Clean up any previous animation loops / event listeners before initializing
+    // Clean up any previous animation loops / event listeners and remove particle layers
     if (typeof parentWin.__chCleanup === "function") {
         try { parentWin.__chCleanup(); } catch (e) {}
     }
     parentWin.__chFxVersion = FX_VERSION;
     parentWin.__chitralahariFxLoaded = true;
 
-    const isMobile =
-        parentWin.innerWidth <= 768 ||
-        (parentWin.matchMedia && parentWin.matchMedia("(pointer: coarse)").matches);
-    const prefersReduced =
-        parentWin.matchMedia &&
-        parentWin.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    // Skip heavy ambient canvas and pointer sparkle listeners entirely on mobile
-    if (isMobile) {
-        const oldCanvas = parentDoc.querySelector(".ch-gold-dust-canvas");
-        if (oldCanvas && oldCanvas.parentNode) oldCanvas.parentNode.removeChild(oldCanvas);
-        const oldLayer = parentDoc.querySelector(".ch-sparkle-layer");
-        if (oldLayer && oldLayer.parentNode) oldLayer.parentNode.removeChild(oldLayer);
-        parentWin.__chCleanup = function () {};
-        return;
-    }
+    const oldCanvas = parentDoc.querySelector(".ch-gold-dust-canvas");
+    if (oldCanvas && oldCanvas.parentNode) oldCanvas.parentNode.removeChild(oldCanvas);
+    const oldLayer = parentDoc.querySelector(".ch-sparkle-layer");
+    if (oldLayer && oldLayer.parentNode) oldLayer.parentNode.removeChild(oldLayer);
+    const oldStyle = parentDoc.getElementById("chitralahari-sparkle-style");
+    if (oldStyle && oldStyle.parentNode) oldStyle.parentNode.removeChild(oldStyle);
+    parentWin.__chCleanup = function () {};
+    return;
 
     let style = parentDoc.getElementById("chitralahari-sparkle-style");
     if (!style) {
@@ -2545,7 +2594,7 @@ def load_logo_data_uri() -> str | None:
         w, h = rgba.size
         if w >= 1600 and h >= 1600:
             rgba = rgba.crop((460, 460, 1588, 1588))
-        rgba.thumbnail((520, 520), Image.Resampling.LANCZOS)
+        rgba.thumbnail((360, 360), Image.Resampling.LANCZOS)
         buffer = io.BytesIO()
         rgba.save(buffer, format="PNG", optimize=True)
 
@@ -2554,14 +2603,16 @@ def load_logo_data_uri() -> str | None:
 
 
 def render_logo_html(compact: bool = False) -> str:
-    """Return centered HTML markup for the blended Chitralahari logo."""
+    """Return centered HTML markup for the blended Chitralahari logo with fixed dimensions."""
     logo_uri = load_logo_data_uri()
     if not logo_uri:
         return ""
     cls = "brand-logo compact" if compact else "brand-logo"
+    dim = 158 if compact else 180
     return (
         '<div class="brand-logo-wrap">'
-        f'<img src="{logo_uri}" alt="Chitralahari logo" class="{cls}" />'
+        f'<img src="{logo_uri}" alt="Chitralahari logo" class="{cls}" '
+        f'width="{dim}" height="{dim}" decoding="async" />'
         '</div>'
     )
 
@@ -2660,7 +2711,6 @@ MIN_FEATURE_RUNTIME_MINUTES = 60
 def _timeline_year_bounds(release_timeline: str) -> tuple[int | None, int | None]:
     """Return inclusive (min_year, max_year) for a Release Timeline option."""
     mapping = {
-        "Old Days (Pre-1990)": (None, 1989),
         "1990s (1990–1999)": (1990, 1999),
         "2000s (2000–2009)": (2000, 2009),
         "2010s (2010–2019)": (2010, 2019),
@@ -2728,6 +2778,18 @@ def _tmdb_get_movie_details(movie_id: int, tmdb_api_key: str) -> dict:
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def _tmdb_get_watch_providers(movie_id: int, tmdb_api_key: str) -> dict:
+    """Cached TMDB /movie/{id}/watch/providers lookup (1 hour TTL)."""
+    resp = requests.get(
+        f"{TMDB_BASE_URL}/movie/{int(movie_id)}/watch/providers",
+        params={"api_key": tmdb_api_key},
+        timeout=6,
+    )
+    resp.raise_for_status()
+    return (resp.json() or {}).get("results") or {}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
     """Verify official runtime, year, rating, genres, trailer, and IN OTT via TMDB v3."""
     if not tmdb_api_key or not title.strip():
@@ -2777,6 +2839,7 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
         ]
         vote_avg = float(details.get("vote_average") or 0.0)
         vote_count = int(details.get("vote_count") or 0)
+        popularity = float(details.get("popularity") or best.get("popularity") or 0.0)
 
         # Pick best real official YouTube trailer link
         videos = (details.get("videos") or {}).get("results") or []
@@ -2797,10 +2860,13 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
             trailer_url = f"https://www.youtube.com/watch?v={best_vid['key']}"
 
         # Indian flatrate OTT streaming providers (results.IN.flatrate)
-        in_providers = (
-            ((details.get("watch/providers") or {}).get("results") or {}).get("IN")
-            or {}
-        )
+        wp_results = (details.get("watch/providers") or {}).get("results")
+        if wp_results is None:
+            try:
+                wp_results = _tmdb_get_watch_providers(int(movie_id), tmdb_api_key)
+            except Exception:
+                wp_results = {}
+        in_providers = (wp_results or {}).get("IN") or {}
         flatrate = in_providers.get("flatrate") or []
         provider_names: list[str] = []
         seen_p: set[str] = set()
@@ -2818,6 +2884,7 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
             "runtime": _format_runtime_minutes(runtime_mins) if runtime_mins > 0 else "",
             "vote_average": round(vote_avg, 1) if vote_avg > 0 else 0.0,
             "vote_count": vote_count,
+            "popularity": round(popularity, 2),
             "genres": genres,
             "genre_ids": genre_ids,
             "trailer_url": trailer_url,
@@ -2828,12 +2895,32 @@ def tmdb_verify_movie(title: str, year: int, tmdb_api_key: str) -> dict | None:
         return None
 
 
+TOP_RATED_MIN_TMDB = 7.2
+TOP_RATED_MIN_IMDB_FALLBACK = 7.5
+HIDDEN_GEM_MIN_RATING = 6.5
+HIDDEN_GEM_MAX_MAINSTREAM_VOTES = 15000
+
+
+def _parse_imdb_rating(rating_summary: str) -> float | None:
+    """Extract an IMDb numeric rating from a summary string like 'IMDb 8.1 · ...'."""
+    text = str(rating_summary or "")
+    m = re.search(r"imdb\s*[:\-]?\s*(\d(?:\.\d)?)", text, flags=re.IGNORECASE)
+    if not m:
+        return None
+    try:
+        val = float(m.group(1))
+        return val if 0.0 < val <= 10.0 else None
+    except ValueError:
+        return None
+
+
 def _passes_tmdb_filter(
     tmdb_data: dict,
     mood: str,
     duration: str,
     release_timeline: str = "Any Era",
     custom_note: str = "",
+    discovery_vibe: str = "Any Vibe",
 ) -> tuple[bool, str, bool]:
     """Validate a TMDB-verified movie against hard and soft constraints.
 
@@ -2909,6 +2996,31 @@ def _passes_tmdb_filter(
                 True,
             )
 
+    # HARD CHECK 4: Strict Discovery Vibe enforcement (zero cross-category mixing)
+    vibe_norm = discovery_vibe.strip().lower()
+    vote_avg = float(tmdb_data.get("vote_average") or 0.0)
+    vote_count = int(tmdb_data.get("vote_count") or 0)
+    if vibe_norm in ("top rated", "top-rated & balanced"):
+        if vote_avg > 0 and vote_avg < TOP_RATED_MIN_TMDB:
+            return (
+                False,
+                f"Top Rated minimum rating failed (TMDB {vote_avg:.1f} < {TOP_RATED_MIN_TMDB})",
+                True,
+            )
+    elif vibe_norm == "open to hidden gems":
+        if vote_avg > 0 and vote_avg < HIDDEN_GEM_MIN_RATING:
+            return (
+                False,
+                f"Hidden Gem minimum rating failed (TMDB {vote_avg:.1f} < {HIDDEN_GEM_MIN_RATING})",
+                True,
+            )
+        if vote_count >= HIDDEN_GEM_MAX_MAINSTREAM_VOTES:
+            return (
+                False,
+                f"Hidden Gem excluded mainstream blockbuster ({vote_count} votes >= {HIDDEN_GEM_MAX_MAINSTREAM_VOTES})",
+                True,
+            )
+
     return True, "ok", False
 
 
@@ -2949,14 +3061,16 @@ def apply_tmdb_verification(
     release_timeline: str = "Any Era",
     custom_note: str = "",
     excluded_titles: set[str] | None = None,
+    discovery_vibe: str = "Any Vibe",
 ) -> tuple[list[dict], int]:
     """Enrich recommendations with TMDB v3 data and enforce hard/soft filters.
 
     Hard-discards short films (< 60 min), movies outside the selected
-    Release Timeline, strict genre mismatches, and any title matching the
-    user's saved caught_movies / skipped_movies lists.
+    Release Timeline, strict genre mismatches, Discovery Vibe violations, and
+    any title matching the user's saved caught_movies / skipped_movies lists.
     """
     tmdb_key = _get_tmdb_api_key()
+    vibe_norm = discovery_vibe.strip().lower()
     excluded_norm = {
         _normalize_title_key(t) for t in (excluded_titles or set()) if _normalize_title_key(t)
     }
@@ -2980,7 +3094,7 @@ def apply_tmdb_verification(
             else None
         )
         if not tmdb:
-            # Still enforce hard year & short-film checks on Gemini fallback data
+            # Still enforce hard year, short-film & fallback IMDb vibe checks
             est_mins = _parse_runtime_minutes(str(enriched.get("runtime") or ""))
             if est_mins is not None and 0 < est_mins < MIN_FEATURE_RUNTIME_MINUTES:
                 print(
@@ -2996,11 +3110,29 @@ def apply_tmdb_verification(
                     f"'{enriched.get('title')}' ({enriched.get('year')}) outside {release_timeline}"
                 )
                 continue
+            imdb_val = _parse_imdb_rating(str(enriched.get("rating_summary") or ""))
+            if vibe_norm in ("top rated", "top-rated & balanced") and imdb_val is not None:
+                if imdb_val < TOP_RATED_MIN_IMDB_FALLBACK:
+                    print(
+                        f"[Chitralahari] Hard-discarded below Top Rated IMDb bar (unverified): "
+                        f"'{enriched.get('title')}' (IMDb {imdb_val:.1f} < {TOP_RATED_MIN_IMDB_FALLBACK})"
+                    )
+                    continue
+            elif vibe_norm == "open to hidden gems" and imdb_val is not None:
+                if imdb_val < HIDDEN_GEM_MIN_RATING:
+                    print(
+                        f"[Chitralahari] Hard-discarded below Hidden Gem IMDb bar (unverified): "
+                        f"'{enriched.get('title')}' (IMDb {imdb_val:.1f} < {HIDDEN_GEM_MIN_RATING})"
+                    )
+                    continue
             unverified_fallback.append(enriched)
             continue
 
         verified_count += 1
         enriched["tmdb_verified"] = True
+        enriched["tmdb_vote_average"] = float(tmdb.get("vote_average") or 0.0)
+        enriched["tmdb_vote_count"] = int(tmdb.get("vote_count") or 0)
+        enriched["tmdb_popularity"] = float(tmdb.get("popularity") or 0.0)
         if tmdb.get("year"):
             enriched["year"] = tmdb["year"]
         if tmdb.get("runtime"):
@@ -3031,6 +3163,7 @@ def apply_tmdb_verification(
             duration=duration,
             release_timeline=release_timeline,
             custom_note=custom_note,
+            discovery_vibe=discovery_vibe,
         )
         if ok:
             verified_passing.append(enriched)
@@ -3038,13 +3171,34 @@ def apply_tmdb_verification(
             print(
                 f"[Chitralahari] TMDB HARD-DISCARDED '{enriched.get('title')}': {reason}"
             )
-            # Never re-add hard rejects (short films or out-of-era years)
+            # Never re-add hard rejects (short films, out-of-era years, genre/vibe mismatches)
             continue
         else:
             print(
                 f"[Chitralahari] TMDB filtered out '{enriched.get('title')}': {reason}"
             )
             verified_soft_fallback.append(enriched)
+
+    # Order verified picks strictly by Discovery Vibe intent
+    if vibe_norm in ("top rated", "top-rated & balanced"):
+        # Prefer higher vote counts, popularity, and ratings so obscure picks don't lead
+        verified_passing.sort(
+            key=lambda m: (
+                int(m.get("tmdb_vote_count") or 0),
+                float(m.get("tmdb_popularity") or 0.0),
+                float(m.get("tmdb_vote_average") or 0.0),
+            ),
+            reverse=True,
+        )
+    elif vibe_norm == "open to hidden gems":
+        # Prefer lesser-known quality gems (lower vote counts, strong ratings) first
+        verified_passing.sort(
+            key=lambda m: (
+                1 if int(m.get("tmdb_vote_count") or 0) >= 2000 else 0,
+                -round(float(m.get("tmdb_vote_average") or 0.0), 1),
+                int(m.get("tmdb_vote_count") or 0),
+            )
+        )
 
     # Prefer TMDB-passing movies first; top up only with non-hard-rejected pools
     combined = list(verified_passing)
@@ -3363,6 +3517,8 @@ def restore_session_if_available() -> None:
         st.session_state["feedback"] = db_fb
         st.session_state["caught_movies"] = db_caught
         st.session_state["skipped_movies"] = db_skipped
+        st.session_state["taste_lists_synced_user"] = norm_user
+        st.session_state["taste_lists_synced_at"] = time.time()
         st.session_state["wishlist"] = db_wl
     else:
         try:
@@ -3826,6 +3982,8 @@ def sign_out_user() -> None:
     st.session_state["feedback"] = {}
     st.session_state["caught_movies"] = []
     st.session_state["skipped_movies"] = []
+    st.session_state.pop("taste_lists_synced_user", None)
+    st.session_state.pop("taste_lists_synced_at", None)
     st.session_state["wishlist"] = {}
     st.session_state["show_auth_panel"] = False
     st.session_state["active_view"] = "discover"
@@ -4356,32 +4514,27 @@ def build_prompts(
     else:
         timeline_guidance = "Any release era is acceptable."
 
-    if discovery_vibe == "Old Days":
-        if release_timeline == "Any Era":
-            vibe_guidance = (
-                "Old Days — Bias strongly toward beloved vintage golden-era cinema "
-                "(pre-1995 / timeless classics matching the selected mood, e.g. classic "
-                "wit like Jandhyala comedies or soulful timeless dramas like Rudraveena)."
-            )
-        else:
-            vibe_guidance = (
-                f"Old Days — Focus on timeless, nostalgic golden-era-feeling classics "
-                f"within the strictly selected era ({release_timeline})."
-            )
+    if discovery_vibe in ("Top Rated", "Top-Rated & Balanced"):
+        vibe_guidance = (
+            "Top Rated — STRICTLY recommend ONLY widely acclaimed super hits, cult "
+            "classics, or mainstream blockbusters matching the chosen genre, language, "
+            "and era. Every pick MUST hold strong acclaim (TMDB >= 7.2 or IMDb >= 7.5) "
+            "with broad audience recognition and high vote counts. DO NOT include "
+            "obscure, low-budget, or under-the-radar hidden gems — zero mixing with "
+            "the Open to Hidden Gems category."
+        )
     elif discovery_vibe == "Open to Hidden Gems":
         vibe_guidance = (
-            "Open to Hidden Gems — Prioritize acclaimed under-the-radar regional gems, "
-            "smart underrated screenplays, and high-rated discoveries beyond obvious hits."
-        )
-    elif discovery_vibe == "Top-Rated & Balanced":
-        vibe_guidance = (
-            "Top-Rated & Balanced — Blend universally loved acclaimed standouts with "
-            "sharp, crowd-pleasing picks."
+            "Open to Hidden Gems — STRICTLY prioritize underrated, lesser-known "
+            "quality films and under-the-radar regional/indie discoveries (rating >= 6.5 "
+            "with lower mainstream vote counts). DO NOT include obvious mainstream "
+            "blockbusters, mega-hits, or heavily repeated crowd-pleasers — zero mixing "
+            "with the Top Rated category."
         )
     else:
         vibe_guidance = (
             "Any Vibe — Apply NO extra vibe restriction. Pick the best 5 diverse "
-            "matches across top-rated, classic, and hidden-gem films based purely "
+            "matches across top-rated hits, classics, and hidden-gem films based purely "
             "on the selected language, mood, duration, watching company, watch mode, "
             "release timeline, and feedback history."
         )
@@ -4715,8 +4868,8 @@ def render_movie_card(
         '<span class="badge badge-rewatch">↺ Rewatch</span>' if is_rewatch else ""
     )
     mode_badge = ""
-    if vibe_badge == "Old Days":
-        mode_badge = '<span class="badge badge-old-days">✦ Old Days</span>'
+    if vibe_badge == "Top Rated":
+        mode_badge = '<span class="badge badge-top-rated">★ Top Rated</span>'
     elif vibe_badge == "Hidden Gem":
         mode_badge = '<span class="badge badge-hidden-gem">◇ Hidden Gem</span>'
     rating_html = (
@@ -4885,6 +5038,8 @@ def render_profile_bar_and_auth() -> None:
                             st.session_state["feedback"] = db_fb
                             st.session_state["caught_movies"] = db_caught
                             st.session_state["skipped_movies"] = db_skipped
+                            st.session_state["taste_lists_synced_user"] = norm_user
+                            st.session_state["taste_lists_synced_at"] = time.time()
                             st.session_state["wishlist"] = db_wl
                             st.session_state["show_auth_panel"] = False
                             try:
@@ -5001,14 +5156,20 @@ def run_recommendation_fetch(
     caught_movies = list(st.session_state.get("caught_movies", []))
     skipped_movies = list(st.session_state.get("skipped_movies", []))
 
-    # Fetch the freshest saved caught_movies & skipped_movies directly from Firebase
+    # Reuse session-cached taste lists (refreshed on Sign In / restore / every 10 min)
     current_user = st.session_state.get("current_user")
     if current_user:
-        db_caught, db_skipped = fetch_user_taste_lists(current_user)
-        caught_movies = _merge_movie_entries(db_caught, caught_movies)
-        skipped_movies = _merge_movie_entries(db_skipped, skipped_movies)
-        st.session_state["caught_movies"] = caught_movies
-        st.session_state["skipped_movies"] = skipped_movies
+        now_ts = time.time()
+        synced_user = st.session_state.get("taste_lists_synced_user")
+        synced_at = float(st.session_state.get("taste_lists_synced_at") or 0.0)
+        if synced_user != current_user or (now_ts - synced_at) > 600:
+            db_caught, db_skipped = fetch_user_taste_lists(current_user)
+            caught_movies = _merge_movie_entries(db_caught, caught_movies)
+            skipped_movies = _merge_movie_entries(db_skipped, skipped_movies)
+            st.session_state["caught_movies"] = caught_movies
+            st.session_state["skipped_movies"] = skipped_movies
+            st.session_state["taste_lists_synced_user"] = current_user
+            st.session_state["taste_lists_synced_at"] = now_ts
 
     fetch_meta: dict = {}
 
@@ -5050,6 +5211,7 @@ def run_recommendation_fetch(
         release_timeline=release_timeline,
         custom_note=custom_note,
         excluded_titles=hard_excluded_titles,
+        discovery_vibe=discovery_vibe,
     )
     meta_parts = [language, mood, duration, watching_with, watch_mode]
     if discovery_vibe != "Any Vibe":
@@ -5466,8 +5628,9 @@ def main() -> None:
                         DISCOVERY_VIBES,
                         index=default_vibe_idx,
                         help=(
-                            "Any Vibe mixes classics, top-rated hits, and hidden gems. "
-                            "Or lock into Top-Rated & Balanced, Old Days, or Open to Hidden Gems."
+                            "Any Vibe has no extra restriction. Top Rated locks into "
+                            "acclaimed super hits, cult classics & blockbusters (TMDB ≥ 7.2). "
+                            "Open to Hidden Gems focuses on underrated, lesser-known gems (≥ 6.5)."
                         ),
                     )
                 with row2_c3:
@@ -5564,8 +5727,8 @@ def main() -> None:
 
                     active_vibe = st.session_state.get("last_vibe", "Any Vibe")
                     active_timeline = st.session_state.get("last_timeline", "Any Era")
-                    if active_vibe == "Old Days" or active_timeline == "Old Days (Pre-1990)":
-                        vibe_badge = "Old Days"
+                    if active_vibe == "Top Rated":
+                        vibe_badge = "Top Rated"
                     elif active_vibe == "Open to Hidden Gems":
                         vibe_badge = "Hidden Gem"
                     else:
